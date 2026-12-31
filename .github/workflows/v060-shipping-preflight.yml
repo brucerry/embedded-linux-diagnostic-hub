@@ -7,11 +7,13 @@ name: Diagnostic Hub v0.6.0 full workload rehearsal (no publication)
             - ci/v060-integrated-mac-*
             - ci/v060-integrated-linuxtrial-*
             - ci/v060-integrated-webtrial-*
+            - ci/v060-integrated-windows-*
 env:
     HUB_CANDIDATE: ${{ github.sha }}
     HUB_PURPOSE:
         ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
         contains(github.ref_name, 'long-')) && 'calibration' || 'preflight' }}
+    HUB_REHEARSE_CONTROLS: ${{ contains(github.ref_name, '-controls-') && '1' || '0' }}
     HUB_PAIR: '1'
 permissions:
     contents: read
@@ -178,7 +180,9 @@ jobs:
             startsWith(github.ref_name, 'ci/v060-integrated-linuxtrial-'))
         runs-on: ubuntu-22.04
         needs: stage-linux
-        timeout-minutes: 96
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 96 || 27 }}
         strategy:
             fail-fast: false
             matrix:
@@ -244,7 +248,9 @@ jobs:
             startsWith(github.ref_name, 'ci/v060-integrated-windows-'))
         runs-on: windows-latest
         needs: stage-windows
-        timeout-minutes: 96
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 96 || 27 }}
         strategy:
             fail-fast: false
             matrix:
@@ -303,7 +309,9 @@ jobs:
             startsWith(github.ref_name, 'ci/v060-integrated-webtrial-'))
         runs-on: ubuntu-22.04
         needs: stage-web
-        timeout-minutes: 96
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 96 || 27 }}
         strategy:
             fail-fast: false
             matrix:
@@ -391,7 +399,9 @@ jobs:
                       app-dir: mac-arm64
                       gc: normal
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 115
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 115 || 38 }}
         env:
             HUB_MAC_ARCH: ${{ matrix.arch }}
             HUB_SCOPE: darwin-${{ matrix.arch }}

@@ -181,6 +181,7 @@ export async function packagedWebGateway(
                 return { product: await observer!.owners(), target: target.snapshot() };
             },
             runtime: observer.runtime,
+            retainedControl: observer.retainedControl,
             initial,
             checkpoint: async () => {
                 const tokenHeaders = {

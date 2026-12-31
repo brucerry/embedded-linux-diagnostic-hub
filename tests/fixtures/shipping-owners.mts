@@ -65,7 +65,7 @@ export async function shippingDisk(page: Page, profile?: string, persistentWebKi
     return value;
 }
 
-async function rendererSnapshot(page: Page) {
+export async function rendererSnapshot(page: Page) {
     return page.evaluate(async () => {
         const api = window.memoryProduct;
         const { pendingRuns: privateBuildOnly, ...custody } = (api as any).bind().page;

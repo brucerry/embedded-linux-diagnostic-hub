@@ -1,3 +1,4 @@
+import { stockControls } from './shipping-sensitivity.mjs';
 import assert from 'node:assert/strict';
 import { canonicalRecord, reviewSubject, verifyReleaseReview } from './release-review.mjs';
 import { memoryMetrics, validateMemoryPolicy } from './memory-assessment.mjs';
@@ -357,7 +358,37 @@ export async function consumeUnit(input, source, read) {
         report.contexts['250ms'],
         'Runtime profile mismatch in enforcement',
     );
-    checkHostedJob(job, selection, null, replay.receipt.totalMs);
+    const controls = [];
+    const seen = new Set([
+        replay.cl.job.nonce,
+        ...report.rows.flatMap((r) => [r.sampled.nonce, r.disabled.nonce]),
+    ]);
+    let total = replay.receipt.totalMs;
+    let last = replay.cl.completedMs;
+    for (const control of stockControls) {
+        const bytes = await readObservation(read, 'enforcement/controls/' + control);
+        const negative = replayShipping(
+            bytes,
+            {
+                ...selection,
+                purpose: 'enforcement',
+                observer: '250ms',
+                hosted: expectedHost(job, selection, null),
+                control,
+            },
+            source,
+            policy,
+        );
+        const { nonce, deadlineMs, budgetMs } = negative.cl.job;
+        assert.ok(!seen.has(nonce));
+        seen.add(nonce);
+        assert.ok(deadlineMs - budgetMs >= last);
+        last = negative.cl.completedMs;
+        total += negative.receipt.totalMs;
+        assert.deepEqual(negative.context, replay.context);
+        controls.push({ nonce, timeline: negative.cl.timeline, detector: negative.control });
+    }
+    checkHostedJob(job, selection, null, total);
     assert.ok(
         new Date(job.started).getTime() >=
             Math.max(...report.rows.map((r) => Date.parse(r.job.completed))),
@@ -374,6 +405,7 @@ export async function consumeUnit(input, source, read) {
         binding: replay.binding,
         context: replay.context,
         gc: replay.gc,
+        controls,
         job,
         report: reviewSubject(raw),
         approval: reviewSubject(approval),

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ownerCounts, boundedControls } from './shipping-sensitivity.mjs';
 import { validateProcessSample } from './memory-assessment.mjs';
 import { shippingLane } from './shipping-workload.mjs';
 import { count, hash, validateTarget, zero } from './shipping-operations.mjs';
@@ -156,6 +157,7 @@ export function checkQuiescence(q, row, binding, initial) {
     const forced = mode === 'forced';
     const engine = kind === 'gateway' ? 'chromium' : kind;
     const facts = checkRenderer(q.owners, native, initial);
+    boundedControls(ownerCounts(q.owners, q.service.native));
     checkService(q.service, binding);
     assert.deepEqual(q.collection, {
         engine,

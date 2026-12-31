@@ -87,7 +87,10 @@ function rawReader(raw, service, selection) {
             assert.deepEqual(collection, expectedHost(job, selection, pair));
             return canonicalRecord(job);
         }
-        return raw(base + '/' + (enforcement ? '250ms/' : '') + key, limit);
+        return raw(
+            base + '/' + (enforcement && !key.startsWith('controls/') ? '250ms/' : '') + key,
+            limit,
+        );
     };
 }
 if (command === 'plan') {

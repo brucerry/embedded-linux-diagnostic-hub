@@ -1,3 +1,4 @@
+import { stockControls } from '../lib/shipping-sensitivity.mjs';
 // Hosted readback for a single stock VM. Never writes a pass or review.
 import assert from 'node:assert/strict';
 import path from 'node:path';
@@ -46,6 +47,32 @@ for (const observer of purpose === 'calibration' ? ['250ms', 'disabled'] : ['250
         source,
         purpose === 'enforcement' ? await readFile(process.env.HUB_SHIPPING_POLICY) : null,
     );
+    if (purpose === 'enforcement' || process.env.HUB_REHEARSE_CONTROLS === '1') {
+        const seen = new Set([result.cl.job.nonce]);
+        for (const control of stockControls) {
+            const controlBytes = await readShippingPair(
+                path.resolve('validation/shipping/controls', control),
+            );
+            const negative = replayShipping(
+                controlBytes,
+                { ...selected, control },
+                source,
+                purpose === 'enforcement' ? await readFile(process.env.HUB_SHIPPING_POLICY) : null,
+            );
+            assert.deepEqual(negative.context, result.context);
+            assert.ok(!seen.has(negative.cl.job.nonce));
+            seen.add(negative.cl.job.nonce);
+            console.log(
+                JSON.stringify({
+                    kind,
+                    mode,
+                    purpose,
+                    detector: negative.control,
+                    releaseAcceptance: false,
+                }),
+            );
+        }
+    }
     const comparable = structuredClone(result.context);
     delete comparable.config.observer;
     if (base)

@@ -102,7 +102,30 @@ export function shippingControls(repository: () => unknown) {
         if (viewer?.target?.deref() === this) viewer.terminated = true;
         return result;
     };
+    let releaseOwner: (() => Promise<void>) | undefined;
     return {
+        async retainedControl(control: string, release: boolean) {
+            if (release) {
+                if (!releaseOwner) throw Error('Missing control owner.');
+                await releaseOwner();
+                releaseOwner = undefined;
+                return;
+            }
+            if (releaseOwner) throw Error('Control owner already active.');
+            if (control === 'pin') {
+                const repo = repository() as { pin(): Promise<{ release(): Promise<void> }> };
+                const pin = await repo.pin();
+                releaseOwner = () => pin.release();
+            } else if (control === 'listener') {
+                const held = () => {};
+                window.addEventListener('hub-retention-control', held);
+                releaseOwner = async () =>
+                    window.removeEventListener('hub-retention-control', held);
+            } else if (control === 'timer') {
+                const timer = window.setInterval(() => {}, 60000);
+                releaseOwner = async () => window.clearInterval(timer);
+            } else throw Error('Unsupported owner control.');
+        },
         async locks() {
             const name = store().name;
             const locks = await navigator.locks.query();
