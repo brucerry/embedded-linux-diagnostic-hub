@@ -63,7 +63,10 @@ def stage():
                 assert 0 < member.file_size <= limit
                 with archive.open(member) as data, (destination / name).open('xb') as output:
                     shutil.copyfileobj(data, output, 65536)
-        assert sha(destination / supplemental) == env['MANIFEST_SHA256']
+        info = json.loads((destination / supplemental).read_bytes())
+        assert info['platform'] == 'darwin' and info['arch'] == env['HUB_MAC_ARCH']
+        assert info['commit'] == env['SOURCE_COMMIT'] and info['asset'] == asset and info['version'] == '0.6.0'
+        assert info['sha256'] == env['ARCHIVE_SHA256']
         digest = sha(destination / asset)
         assert digest == env['ARCHIVE_SHA256']
         assert (destination / (asset + '.sha256')).read_bytes() == f'{digest}  {asset}\n'.encode('ascii')

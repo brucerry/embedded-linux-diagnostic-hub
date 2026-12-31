@@ -24,7 +24,7 @@ SOURCE = "f133128d3a0ccc5488011438a469ea22ab6d2f9b"
 TREE = "3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c"
 HELPER_SHA = "6e48738922ad91c323c3500bf7450cc1dc61a62626d3c040b385db8de5c9a675"
 REPOSITORY = "brucerry/embedded-linux-diagnostic-hub"
-REF = "refs/heads/ci/v060-macos-hard-interruption-retake"
+REF = "refs/heads/ci/v060-macos-staged-installer-retirement-and-recovery"
 TAG = "v0.6.0"
 APP = "Diagnostic Hub.app"
 STATE = ".DiagnosticHub-activation-v1"
@@ -356,7 +356,6 @@ def exercise(source, output, arch, report):
     package = digest(archive)
     require(package["sha256"] == os.environ["ARCHIVE_SHA256"], "Unexpected staged ZIP digest")
     manifest_file = digest(info, 64 * 1024)
-    require(manifest_file["sha256"] == os.environ["MANIFEST_SHA256"], "Unexpected build-info digest")
     manifest = json.loads(info.read_bytes())
     require(code["sha256"] == HELPER_SHA and code == digest(source / "public" / helper.name),
             "Staged helper differs from the frozen source")
@@ -461,7 +460,7 @@ def main():
     diagnostic_sha, run = os.environ["GITHUB_SHA"], os.environ["GITHUB_RUN_ID"]
     require(re.fullmatch(r"[0-9a-f]{40}", diagnostic_sha) and re.fullmatch(r"[1-9][0-9]{0,31}", run)
             and git(workspace, "rev-parse", "HEAD") == diagnostic_sha
-            and git(workspace, "rev-parse", "HEAD^^") == SOURCE, "Unexpected Actions context")
+            and git(workspace, "rev-parse", "HEAD~4") == SOURCE, "Unexpected Actions context")
     arch = os.environ["HUB_MAC_ARCH"]
     require({"arm64": "arm64", "x64": "x86_64"}.get(arch) == platform.machine(),
             "Native lane architecture differs")
