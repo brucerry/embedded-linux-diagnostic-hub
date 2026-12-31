@@ -1,65 +1,88 @@
 # Final platform and artifact gates
 
-The release workflow consumes the staged packages before publication. Passing a development bundle,
-a portable launch, a model test, a different source revision or a previous package is not installer
-or product qualification. All gates below are required; an absent, unsupported, skipped, failed or
-unrun result blocks publication. This document describes gate infrastructure, not a claim that the
-current v0.6.0 candidate has passed it.
+Only a version-matching tag push can publish a release. Run the v0.6.0 workflow at attempt 1 on the
+frozen candidate. Every required result must refer to that commit, its tree, the same workflow run
+and attempt, and the actual packages in that run. A failed, skipped or incomplete required case
+blocks publication. A branch rehearsal can diagnose a problem but cannot qualify a later tag run.
 
-## Retained receipt reads
+## Catalog and order of work
 
-`readBoundedJSON` keeps its existing 1 MiB default (64 KiB for native runtime identity) and reads
-only from one opened descriptor. It requires a regular single-link file, compares exact
-device/inode/mode/size and nanosecond modification/change timestamps before and after reading, and
-checks that the pathname still identifies the observed file. Reads can consume at most the initial
-size plus one growth-detection byte. Premature EOF, growth, replacement, invalid UTF-8, invalid JSON
-and unacknowledged descriptor close fail rather than returning receipt data. Primary read/parse
-failures and close failures are both retained; there is no automatic retry.
+The pre-v0.6 catalog has 24 files. The v0.6.0 catalog adds the Windows x64 Setup executable, its
+SHA-256 checksum and its `.info.json` descriptor. The descriptor binds the package version, commit,
+size, digest and internal payload manifest. It has no extra checksum asset. Use
+`scripts/lib/release-assets.mjs` and `scripts/lib/windows-setup-release.mjs` for the exact inventory
+and descriptor schema. The Windows packager compares the selected application against its local
+`dist-electron/main.cjs` and `dist-electron/preload.cjs` before packaging.
 
-This is bounded local snapshot handling, not publisher authentication or immutable future custody.
-It does not make a later pathname read safe, bind parsing to a separate hash operation, detect every
-possible filesystem mutation, or establish the missing producer provenance. No receipt schema,
-acceptance gate or package/native/DUT/spending hold changes. Its deterministic controls use
-synthetic descriptors only; actual filesystem/platform behavior remains unqualified.
+1. Verify the release version. Build the Windows, Linux, Web and Gateway packages. Run the Linux
+   fast gate with the approved repository variables. Build both Mac ZIPs on their native runners and
+   hold them on the new unpublished draft. Mac binary ZIPs stay off Actions artifact storage.
+2. Run the installer workflows and reconstruct four unsigned case reports. An independent reviewer
+   checks the raw records and exact archive identities. Only a verified signature allows sealing.
+3. Collect fresh [product measurements](memory-product-qualification.md) using the packages held for
+   publication. Review budgets, enforce them and independently review actual results.
+4. Run the four native consumers and the Web and Gateway consumers. Reopen retained evidence and
+   rehash the proposed uploads in the publication job. The publication command checks the complete
+   draft inventory, remote tag target and retained receipts again before making the release public.
+5. Once public, `published-assets` downloads the exact tag anonymously and checks all 27 assets,
+   including source, metadata and checksums. Both Mac runners then check the public install command.
+   Record any download failure separately from the results observed before publication.
 
-## Catalog and ordering
+## Required installer qualification inputs
 
-The canonical catalog retains every existing portable, Mac, web, gateway and helper asset. Versions
-before0.6.0 keep their original24-file inventory. Starting with0.6.0 prereleases, it additionally
-requires the existing packager outputs:
+The workflow `seal-installers.yml` collects the exact package records and raw observations from
+`qualify-windows-installer.yml`, `qualify-linux-installer.yml` and `macos-release.yml`. The standard
+path requires 44 cases.
 
-- `Diagnostic-Hub-Windows-x64-Setup.exe`
-- Its `.sha256` checksum
-- Its `.info.json` descriptor, binding version, source commit, exact bytes/SHA256 and internal
-  payload-manifest SHA256
+| Lane         | Package or installation             | Required cases |
+| ------------ | ----------------------------------- | -------------: |
+| win32-x64    | Windows NSIS Setup                  |              8 |
+| linux-x64    | Managed folder and managed AppImage |   9 per layout |
+| darwin-x64   | Intel Mac ZIP and helper            |              9 |
+| darwin-arm64 | Apple Silicon Mac ZIP and helper    |              9 |
 
-There are27 public files. The descriptor is metadata and does not acquire a separate checksum asset
-or publisher-authentication claim. `scripts/lib/windows-setup-release.mjs` remains its schema
-authority. The Windows build invokes the existing packager and uploads those exact outputs.
+Each path exercises fresh installation, refusal while busy, repair, update from a distinct version,
+interrupted recovery, profile and report preservation, owned integrations and removal. Linux and Mac
+also require offline launch. **Windows Setup offline-launch evidence is optional for all releases.**
+If supplied, it must validate. No manual result replaces a required check.
 
-The package verifiers and standalone Windows setup producer require matching local
-`dist-electron/main.cjs` and `dist-electron/preload.cjs` outputs in the repository checkout. Run
-them from the repository root and retain or reproduce the build outputs for the selected package.
-Missing or mismatched outputs fail the setup preflight before descriptor publication or compiler
-submission; it does not rebuild automatically. This scoped byte comparison does not authenticate the
-publisher or replace the native and exact-artifact gates below. Retained external cloud build
-outputs are evidence, not files at those conventional local paths.
+For Linux, independently verify both managed layouts. Check the actual installed payload before and
+after update, process retirement and removal of the private AppImage extraction directory. Run the
+GNOME distribution matrix on the staged image. For Mac, check the exact installed bundle, normal
+exit and recorded process lineage, including the native interrupted-repair observation.
 
-Four native staged-consumer jobs follow the existing website, Windows, Linux and two-architecture
-Mac qualification workflows. They download the existing Actions assets; Mac ZIPs are read directly
-from the unpublished draft. Only receipts/logs are uploaded from Mac: no new Mac binary Actions
-artifact/cache is introduced. The final publisher re-downloads assets, rehashes them against all
-receipts, and repeats that guard inside the publication command immediately before its final write.
-The pinned historical recovery command retains its separate immutable recovery contract.
+`scripts/ci/assemble-installer.mjs prepare` replays the native records, creates a version 2
+`native-installer-lifecycle` report and reconstructs it again from the retained files. Inspect
+`installer-review-<lane>/review-input.json` and every file it references. Verify the version, source
+commit and tree, run, attempt, observer identity, package hashes, command records, observations and
+closure. The decision covers the exact bytes of the unsigned report.
 
-After actual publication, `published-assets` anonymously downloads every exact-tag public asset and
-validates inventory, source, checksums and descriptors. Native published Mac command tests then
-consume that same explicit tag. Post-publication URLs cannot substitute for prepublication native
-gates, and prepublication draft URLs do not claim public availability.
+Place the signed decision in `reviews/installer/<lane>.json` on the data-only branch
+`reviews/v060-<run-id>-1`. Only the independent reviewer holds the signing key. The workflow reads
+the data through the GitHub API, verifies the pinned reviewer and subject, reruns the proof and
+uploads `installer-qualification-<lane>`. The native consumer reads
+`validation/installers/<lane>.json` unless `HUB_INSTALLER_QUALIFICATION` selects another path. A
+claimed passing status, a name and a timestamp alone cannot authorize the result.
 
-## Native consumers
+### Mac shipping payload identity
 
-Run only on the named native OS/architecture:
+The packager compares the input bundle with a fresh `ditto` round trip of the shipping ZIP. It
+rehashes the ZIP and writes `payloadIdentity` into the architecture-specific build metadata. The
+digest covers the canonical paths, file data, modes and link targets. The record includes entry,
+file and byte counts and the executable and ASAR hashes. The current package must supply this
+binding before installation. Verify a prior binding when present and retain historical records in
+their original format.
+
+The installer records installed payload samples with the case, source and archive identity. Compare
+the installed executable and ASAR with the build metadata and the actual installed paths. Keep the
+two-line install marker for the final readback. These checks bind the observed files to the version
+and archive. They do not establish publisher authentication or custody of future reads.
+
+## Native and product consumers
+
+The following commands run inside the corresponding jobs of `.github/workflows/release.yml`. Each
+native consumer requires its matching OS and architecture, clean checkout, actual package, installer
+receipt, product receipt and referenced evidence.
 
 ```sh
 node scripts/staged-artifact-gate.mjs consume win32-x64
@@ -70,240 +93,27 @@ node scripts/staged-artifact-gate.mjs verify-producers
 node scripts/staged-artifact-gate.mjs verify
 ```
 
-The checkout must be clean and match `GITHUB_SHA`, `GITHUB_REF_NAME=v<package-version>`,
-`GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`. Receipts also bind the Git tree, observer executable hash,
-Node/OS/architecture, exact package/helper/metadata hashes and case logs. Required source helpers
-and checksum sidecars are verified before executing an asset. Native identity records actual
-packaged version, running executable/ASAR hashes, Electron/Node/Chromium versions, separated
-renderer contexts, absence of page Node globals and the actual renderer sandbox (native process
-metrics on Windows/Mac; Linux `/proc`NoNewPrivs/Seccomp). Missing observations fail closed. The
-final readback binds each retained identity case to its fixed asset: Linux AppImage and tar
-observations cannot be swapped by choosing another matching summary. The shared validator requires
-all emitted context-separation, page-Node-absence, OS-sandbox and renderer-PID observations as well
-as absolute executable/ASAR paths and their hashes. A `sandbox:true` summary cannot hide missing or
-failed constituent observations. These checks establish consistency of the retained observations;
-they do not authenticate a producer or prove that executable/ASAR bytes came from the outer archive.
-Exact payload/build/runtime provenance and real native observation remain required.
+Windows consumes the actual portable EXE. Linux consumes the AppImage and complete extracted
+archive. Mac consumes the installer helper result. Record the running executable and ASAR hashes,
+Electron, Node and Chromium versions, separated renderer contexts, absence of page Node globals and
+the observed renderer sandbox. The Linux sandbox check reads `NoNewPrivs` and `Seccomp`. The desktop
+tests use authenticated loopback SSH and synthetic serial data. Hardware devices need separate
+qualification.
 
-For current Mac release lanes (v0.6 and later), the staged consumer and publisher additionally
-compare both observed hashes to the separate architecture build-info's shipping `payloadIdentity`.
-They read that file with the existing selected artifact byte length and digest and require it to
-describe the exact staged ZIP and source commit. The successful helper case retains the original
-two-line install marker; the same marker bytes are verified at final readback. The executable and
-ASAR must be at the exact paths derived from that installed bundle, not merely at some same-byte
-copy. Live consume also refuses aliased installed paths. This correlates observed named-file hashes
-and paths with shipping metadata; it is not loaded-inode proof, stable future custody, observer
-authentication or installer qualification. Historical Mac catalogs and the other platform lanes keep
-their existing requirements.
+The Web and Gateway consumers validate the
+[shipping archive observations](web-gateway-release-producers.md) and the same-run full-product
+results. Every consumer must replay its evidence at ingestion and at publication. Each command must
+finish with the expected exit and closure evidence. Logs are bounded to 16 MiB per command. Outputs
+live under `validation/platform/` or `HUB_PLATFORM_EVIDENCE`.
 
-Windows consumes the actual portable EXE. Linux consumes both AppImage and extracted complete tar
-archive. Mac consumes the actual installer-helper result. Existing desktop/native-window tests run
-against the selected staged executable; no source-build/development fallback is allowed. These tests
-perform authenticated loopback SSH only. They do not open local UART ports or qualify DUTs.
+## Retained evidence and failure handling
 
-Outputs live under `validation/platform/` (override with `HUB_PLATFORM_EVIDENCE`). Every command
-must exit normally with code0 and no signal; command evidence is bounded to16MiB per log. Failed
-commands write a blocked receipt. Evidence is rehashed before publication. Runtime profiles, memory
-ceilings and calibration are owned by the product qualification workflow, not chosen by this gate.
+`readBoundedJSON` defaults to 1 MiB. Native runtime identity reads use 64 KiB. Use one regular,
+single-link descriptor and compare device, inode, mode, size, modification/change times and the
+final pathname. A read accepts at most the original size plus one growth-detection byte. Reject
+short reads, growth, replacement, invalid UTF-8 or JSON and unacknowledged close. Retain both
+primary and close failures. Recheck the evidence at each trust boundary.
 
-## Required installer receipt input
-
-For each native lane, a real installer qualification producer must supply
-`validation/installers/<lane>.json` (or `HUB_INSTALLER_QUALIFICATION`), with evidence paths relative
-to that input directory. In Actions upload the input and its evidence as
-`installer-qualification-<lane>`. The producer is not supplied by this patch; missing input blocks
-publication. Existing portable/native/model tests cannot produce an installer success receipt.
-
-Use `schemaVersion:2`, `kind:"native-installer-lifecycle"`, `status:"passed"`, the final `version`,
-`sourceCommit`, `sourceTree`, exact publication `runId` and `runAttempt`, `lane`, actual `runtime`
-and exact `artifacts` returned by `laneFiles(version,lane)` plus `hashFile`. The schema is exported
-from `scripts/lib/staged-artifact-gate.mjs`. Runtime includes `platform`, `arch`, `osRelease`,
-Node24 version, absolute observer `executable` and `executableSHA256`. An independently reviewed
-receipt also includes `review:{reviewer,reviewedAt}`. That metadata records external review; schema
-validation itself does not perform independent review or infer that a command was meaningful.
-
-Every required case contains
-`{id,status:"passed",command:[...],exitCode:0,signal:null,evidence:[...]}`. Evidence entries are
-`{path,bytes,sha256}`; files must exist, remain inside the receipt root and match their recorded
-bytes/hash. Each case additionally identifies exactly one `lifecycleEvidence` with the same three
-fields, present once in its evidence list, at `cases/<layout>/<case>.json` (at most 128 KiB). Paths
-are unique throughout the installer receipt. Raw observations and logs must have distinct content
-hashes. The two Mac readers for offline launch and interrupted Repair both retain the exact staged
-architecture build-info. Only the two registered metadata paths may share that one digest, and only
-if the length and digest match the uniquely selected final build-info. Each case still requires its
-own native observations. Old version-one receipts are not migrated or relabelled. Case IDs are the
-following names prefixed with `windows-nsis:`, `macos-bundle:` or **both** `linux-folder:` and
-`linux-appimage:`:
-
-- `install`
-- `offline-launch`
-- `busy-refusal`
-- `repair`
-- `update-distinct-version` (manual native bundle replacement on Mac, not automatic Mac updating)
-- `interrupted-recovery`
-- `profile-report-preservation`
-- `owned-integrations`
-- `remove`
-
-Windows NSIS receipts may omit `windows-nsis:offline-launch` for any release version. If a receipt
-includes the case, its native evidence is validated as usual. There are eight required Windows NSIS
-cases, nine per native Mac architecture, and eighteen Linux cases. The required cases must exercise
-the final packages. Earlier snapshot acceptance, mock adapters, native startup alone and portable
-helper Save/Open do not close them. The separate approved native execution/installation
-authorization still governs running those producers.
-
-`verifyInstallerEvidence` now runs both before input copying and on retained final readback. It
-rechecks the run/attempt, exact artifacts and distinct case references, uses descriptor-bound
-bounded reads, and checks canonical version-one `installer-case-observation` JSON. Each projection
-contains the same `version`, `sourceCommit`, `sourceTree`, `runId`, `runAttempt`, `lane`, `caseId`,
-and exact package `{name,bytes,sha256}`, plus `observation`. The package is the Windows Setup,
-matching-architecture Mac ZIP, Linux folder tar, or AppImage selected by the fixed case layout.
-
-The original source-backed semantic projection is `macos-owned-offline-launch/v1` for
-`macos-bundle:offline-launch`. Its `prequit` and `closed` values are the existing native adapter's
-prequit/closure record shapes. It compares owner/PID, packaged version and offline readiness, normal
-exit/close, both pipe EOFs, normal quit acknowledgements, closed transports and zero pending
-custody. The original emitter explicitly declares `physicalDescendantClosure:false`; this limitation
-cannot be relabelled into proof. The parser returns **unqualified** even when these direct-child
-facts are consistent. It does not authenticate that a record is real, bind installed executable/ASAR
-bytes, or independently approve native work. Other case projections remain
-`observation:null`/unsupported. Diagnostic/helper schemas are refused.
-
-The [retained offline-launch producer](macos-offline-lifecycle-producer.md) additionally connects
-the existing installed-payload sample and shipping build-info to those same closure facts as
-`macos-owned-offline-launch/v2`. It re-reads four exact retained records at both existing consumer
-entry points. The full prequit snapshot must precede shutdown and transport closure. The closed
-snapshot requires normal shutdown, bounded complete stream captures and nondecreasing stream byte
-counts. This supplies named-file/payload consistency, not loaded-code, service/run provenance or
-native qualification. Both versions remain unqualified; automatic native CLI wiring remains blocked
-on independently selected run context and separately admitted native execution.
-
-The separate [Mac descendant census model](../scripts/lib/macos-descendant-census.mjs) accepts
-bounded offline observer records only. It requires externally selected run, attempt, source,
-package, offline-envelope hash and root PID plus exact start identity. It tracks positively observed
-descendants through reparenting and never treats a recycled PID as the original. Missing visibility,
-cadence, lifecycle anchors or parent start identities make the history incomplete. Absence in a
-complete final snapshot is only absence of previously observed instances: a short-lived or
-already-reparented process may never be seen. The model cannot authenticate its source, observe
-native processes itself, confirm physical descendant closure, or change either release gate. No
-collector or publication path consumes it.
-
-There is no admitted qualifying installer producer yet. The semantic installer gate therefore
-rejects publication unconditionally after consistency checks, alongside the unchanged full-product
-gate. Existing Mac action/helper records remain explicitly unverified; Windows/Linux admission stays
-disabled. Actual per-case producer wiring, all remaining lifecycle semantics, exact payload/runtime
-binding, independent native retirement/review and platform execution remain required. Synthetic
-contract fixtures exercise rejection and consistency only and cannot issue a release verdict.
-
-### Mac shipping payload identity
-
-The existing Mac packager now inventories its verified input bundle and the fresh `ditto` roundtrip
-of the shipping ZIP. It compares the complete canonical path/file-data/mode/link-target identity,
-including the main executable and ASAR, and rehashes the ZIP after extraction before writing its
-existing build-info file. `payloadIdentity` in that file is the resulting bounded inventory digest,
-entry/file/data-byte counts and executable/ASAR hashes. This adds no release asset or upload. It
-does not authenticate the build-info file: source/build/service provenance and the separately
-reviewed attested-content policy are still required.
-
-Current Mac native input admission requires its supplied complete inventory to reproduce that
-shipping binding. It never fills a missing build identity from the inventory itself. Historical
-build-info files remain unchanged; an old prior package without this field stays legacy ASAR-only
-and unqualified. Where a prior package supplies the binding, it is also checked. A current build
-without it refuses before SPENT/allocation or native actions.
-
-After a successful current-package installation the existing adapter compares actual `tree()`
-samples to the admitted shipping identity, and exclusively publishes a small case/source/archive-
-bound `installed-payload-N.json` sample. These use existing evidence ownership and byte caps. They
-remain `qualification:false`: they sample installed named files and do not prove later loaded code,
-filesystem race exclusion, xattrs/resource forks/ACLs, parent retirement, run/attempt custody or
-native acceptance. Binding those samples into the final per-case lifecycle producer/readback and
-obtaining real native execution evidence remain separate unfinished work.
-
-The read-only inventory uses descriptor-bound 64 KiB reads with close acknowledgement, at most
-16,384 entries, 512 MiB per payload file and 2 GiB aggregate named file data; archive hash reads are
-capped at 1 GiB. These are read/admission bounds, not disk quotas or additional storage approval.
-Unknown close, changed bytes/metadata, escaping links, hardlinks, ambiguous paths and unsupported
-file types refuse. No package/native execution or held resources are enabled by this preparation.
-
-## Required full-product artifact inputs
-
-Primary-owned real product drivers must supply `validation/products/<lane>.json` (override
-`HUB_PRODUCT_QUALIFICATION`) uploaded as `artifact-qualification-<lane>`. Scope is `desktop-<lane>`.
-The consumer copies verified input evidence into its own receipt bundle.
-
-Web and gateway producers supply `validation/platform/web.json` and `gateway.json`, with evidence
-relative to `validation/platform/`, uploaded as `artifact-qualification-web` and
-`artifact-qualification-gateway`. Both exact final archives and checksum sidecars are mandatory.
-There is no checksum-only promotion or receipt fabrication in the workflow. Producer jobs remain
-primary-owned integration work; until they emit actual evidence the new release jobs remain blocked.
-
-Common producer fields are `schemaVersion:2`, `kind:"staged-artifact-producer"`, `status:"passed"`,
-`scope`, final source/version/tree/run/attempt, actual observer `runtime`, exact `artifacts`, and
-`qualificationScope:"full-product"`. Include `runtimeProfileSHA256` and separate
-`normalGC`/`forcedGC` records. Each names its exact `gcMode`, `policySHA256`, GC-specific
-`assessmentIdentity`, composed `sourceSHA256`, `adapterHash`, measured timeline `receiptSHA256`,
-separate `achievedWarmupMs` and `achievedMeasuredMs`, `totalMs`, and `completedCycles`. Each mode
-requires at least five warm-up minutes **and thirty measured minutes**, with at least 100 measured
-cycles. Warm-up cannot count as measurement; total elapsed alone and legacy
-shared-policy/version-one summaries are rejected. The measured admission ceiling is 33 minutes
-within the unchanged 40-minute owner budget and one-minute cleanup reserve. A source/configuration
-change invalidates prior assessment/policy identities; no historical receipt or calibration is
-migrated.
-
-Normal and forced policies, assessment identities and timeline payloads must be distinct. The
-resource-qualification case must retain each exact policy and timeline once, and all referenced
-bytes remain bounded, rehashed and checked after a stable descriptor read. The reader consumes the
-existing harness policy and canonical JSONL assessment/checkpoint/measurement-window/receipt
-records: GC mode, policy/assessment hashes, non-overlapping process-monotonic timing and counted
-measured cycles must agree. The runner emits the timing window separately from warm-up, with its
-exact start and end observations. This consistency check does not authenticate independent review,
-reassess memory budgets, bind a final artifact/runtime/job, or prove parent/process retirement. It
-always remains unqualified and still reaches the unconditional final-artifact block. Native addon
-absence and exact loader provenance remain required for Gateway/desktop runtime profiles.
-
-Case IDs:
-
-| Scope            | Required case IDs                                                                                                  | Additional fields                                                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `desktop-<lane>` | `desktop-production-runtime-profile`, `desktop-product-resource-qualification`                                     | `electronVersion:"44.5.1"`, `optionalNativeAddon:"absent"`, `loaderProvenanceSHA256`; native OS/architecture must match lane |
-| `web`            | `web-archive-source-integrity`, `web-chromium`, `web-firefox`, `web-webkit`, `web-product-resource-qualification`  | Actual nonempty `browserVersions.chromium/firefox/webkit`                                                                    |
-| `gateway`        | `gateway-archive-source-integrity`, `gateway-production-runtime-profile`, `gateway-product-resource-qualification` | `optionalNativeAddon:"absent"`, `loaderProvenanceSHA256`                                                                     |
-
-The same command/evidence schema applies. `producerFiles` and `producerCases` export exact scopes.
-Component passes do not qualify full product. The producer must bind underlying policy/runtime/soak
-receipts into the retained case evidence; their review remains required.
-
-`validateProducerReceipt` validates the summary schema only. Every publication consumer also calls
-`verifyProducerEvidence`, which rehashes the retained bytes, requires an unambiguous file for each
-reference and refuses payload reuse across evidence roles. It checks the mode-specific policy and
-measurement facts above, then **blocks**: this source has no authoritative final-artifact
-policy/runtime/soak/loader evidence contract or real producers for it. Hash membership and passed
-summary labels cannot supply that missing semantic contract. In particular, the existing harness
-`MemoryPolicy` is bound to a GC-specific assessment identity, and the harness runtime-inspection and
-JSONL soak formats do not establish final artifact/run/profile identity or durable parent
-exit/cleanup. They must not be promoted into release evidence by relabeling. Version two forbids the
-obsolete shared `reviewedPolicySHA256` field; per-mode byte/assessment bindings do not supply
-missing final-artifact authority.
-
-The web path additionally reads the existing final-web startup emitter's fixed retained build and
-three browser observation files through the
-[narrow startup evidence consumer](final-web-startup-evidence.md). It correlates their actual parsed
-bytes, final source/archive identity and public startup facts. Its successful result remains
-unqualified and does not remove the unconditional full-product block.
-
-The [observer/source-bridge-bound supervisor v4 contract](product-supervisor-contract.md) now
-supplies diagnostic source/run/observer/byte/lifecycle graph checks, shared with the actual source
-emitter. Its verifier always returns non-qualifying evidence. It does not authenticate a real
-producer, bind shipping artifacts or interpret memory/policy results, and it is not an acceptance
-path around this release block.
-
-Before removing this block, supply and independently review the real producer schemas, then consume
-the exact retained payloads against final source/artifacts/runtime/profile, separately reviewed GC
-policies, passed full-product measured results (at least 30 minutes and 100 measured cycles per GC
-mode), required retention, normal exit and cleanup. No accepting replacement schema, thresholds or
-qualification data is introduced here. Synthetic positive summary fixtures remain schema checks
-only.
-
-This patch has run only synthetic gate/catalog regressions and static checks locally: no
-current-source platform installer, packaged consumer, native resource lane, calibration, public CI
-or published-URL check is claimed.
+Preserve the first failure and its artifacts. A changed source requires new calibration and
+independent review. A new publication run requires fresh package-bound receipts. A draft, an
+uploaded package, or an earlier rehearsal grants no publication approval.

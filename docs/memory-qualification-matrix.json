@@ -1,12 +1,10 @@
 {
     "schema": 1,
-    "status": "Blocked until actual product adapters, reviewed policies and primary measurement window exist.",
-    "executionAuthority": "Primary owns the shared measurement lock. This file declares commands; it executes none.",
+    "status": "Requirements only. Each release needs fresh, verified evidence and independent reviews.",
+    "executionAuthority": "The release tag workflow allocates one fresh machine per product pair. Serialize work on each machine.",
     "sourceBaseline": {
-        "files": 519,
-        "sha256": "6fbf7f4d4dcce9af1944a3e15e483e144653be3325740e3fd5b4c89f4e9e7e1d",
-        "packageVersion": "0.5.2",
-        "note": "Recompute after all patches/version/artifact composition; never use this baseline hash for later gates."
+        "packageVersion": "0.6.0",
+        "note": "Recompute the Git tree, source fingerprint, runtime and package hashes from the frozen checkout. Never reuse a previous baseline."
     },
     "requiredCoverage": [
         "run-success",
@@ -201,49 +199,49 @@
             "id": "fast",
             "scope": "Node component/native Serial + synthetic SSH, 3 warmup and12 measured1MiB cycles",
             "policy": "Separate exact-source/runtime sampled policy; actual five negative controls use the same policy.",
-            "status": "unrun"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "scale",
             "scope": "Same component cycle at64MiB",
             "policy": "Own calibration/policy; fast policy cannot transfer.",
-            "status": "unrun"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "desktop-normal",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "desktop-forced",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "browser-normal",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "browser-forced",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "gateway-normal",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         },
         {
             "id": "gateway-forced",
             "scope": "Actual product driver; 5min warmup+30min measured, >=100 cycles, all requested viewer cases.",
             "policy": "Ten matched actual sampled receipts per reviewed scope; unsampled controls separately bound.",
-            "status": "blocked-product-adapter-and-policy"
+            "status": "requires-fresh-reviewed-evidence"
         }
     ],
     "platformMatrix": [
@@ -256,18 +254,18 @@
                 "actual gateway archive"
             ],
             "required": "Desktop/browser/gateway normal and supported forced diagnostics; Chromium/Firefox/WebKit applicability documented.",
-            "status": "unrun"
+            "status": "Verify scope and applicability against the specified shipping runners."
         },
         {
             "platform": "Linux/x64",
             "artifacts": [
-                "AppImage consumed without install assumptions",
-                "unpacked/tar desktop",
+                "Managed AppImage installer and exact AppImage runtime",
+                "Managed folder installation and runtime from the exact tar archive",
                 "staged web",
                 "actual gateway archive"
             ],
             "required": "Same product/role scopes; actual session/headless/GPU/libc/runtime identity.",
-            "status": "unrun"
+            "status": "Verify scope and applicability against the specified shipping runners."
         },
         {
             "platform": "macOS/x64 and arm64",
@@ -277,7 +275,7 @@
                 "actual gateway archive where supported"
             ],
             "required": "Qualify each architecture separately; unavailable engine/GC/platform lanes remain explicit blockers or reviewed applicability decisions.",
-            "status": "unrun"
+            "status": "Verify scope and applicability against the specified shipping runners."
         }
     ],
     "identityAndStateRules": [
@@ -288,5 +286,90 @@
         "Raw product calibration exits mean collection completed, never reviewed/calibrated leak bounds.",
         "Handle exit is terminated/null metrics, never fabricated zero memory. Peak RSS is a sampling lower bound; ArrayBuffers overlap external.",
         "Document caches and durable disk cardinality independently from abandoned owners."
-    ]
+    ],
+    "shipping": {
+        "workflow": ".github/workflows/qualify-products.yml",
+        "profile": "shipping-ui-mixed/v1",
+        "modes": ["normal", "forced"],
+        "pairsPerMode": 10,
+        "observers": ["250ms", "disabled"],
+        "cycles": {
+            "warmup": 12,
+            "measured": 100
+        },
+        "timing": {
+            "warmupMs": 300000,
+            "measuredMs": 1800000,
+            "measuredDeadlineMs": 1980000,
+            "minCycles": 100,
+            "budgetMs": 2400000,
+            "cleanupReserveMs": 60000
+        },
+        "controls": ["js", "buffer", "listener", "timer", "pin"],
+        "products": [
+            {
+                "kind": "win32-x64",
+                "scope": "desktop-win32-x64",
+                "runner": "windows-latest",
+                "requiredCaseCount": 45,
+                "storageCase": "native-stale-catalog-rebuild"
+            },
+            {
+                "kind": "linux-folder",
+                "scope": "desktop-linux-x64",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "native-stale-catalog-rebuild"
+            },
+            {
+                "kind": "linux-appimage",
+                "scope": "desktop-linux-x64",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "native-stale-catalog-rebuild"
+            },
+            {
+                "kind": "darwin-arm64",
+                "scope": "desktop-darwin-arm64",
+                "runner": "macos-15",
+                "requiredCaseCount": 45,
+                "storageCase": "native-stale-catalog-rebuild"
+            },
+            {
+                "kind": "darwin-x64",
+                "scope": "desktop-darwin-x64",
+                "runner": "macos-15-intel",
+                "requiredCaseCount": 45,
+                "storageCase": "native-stale-catalog-rebuild"
+            },
+            {
+                "kind": "chromium",
+                "scope": "web",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "versionchange"
+            },
+            {
+                "kind": "firefox",
+                "scope": "web",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "versionchange"
+            },
+            {
+                "kind": "webkit",
+                "scope": "web",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "versionchange"
+            },
+            {
+                "kind": "gateway",
+                "scope": "gateway",
+                "runner": "ubuntu-22.04",
+                "requiredCaseCount": 45,
+                "storageCase": "versionchange"
+            }
+        ]
+    }
 }
