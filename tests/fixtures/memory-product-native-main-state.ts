@@ -53,6 +53,12 @@ export function observeNativeMain(
     input: unknown,
     profile: ObserverSourceProfile = 'historical-96a56cd',
 ) {
+    return { sourceMain: observerMainPreimage(profile), ...projectNativeMain(input) };
+}
+
+/** Source-independent owner facts, also consumed directly inside a shipped application.
+ * Its identity is the observed ASAR, not a historical private-build source pin. */
+export function projectNativeMain(input: unknown) {
     const source = fields(input, [
         'quit',
         'captureOpening',
@@ -143,7 +149,6 @@ export function observeNativeMain(
         reportRetirement = value.retirement as string;
     }
     return {
-        sourceMain: observerMainPreimage(profile),
         quitPhase: phase as string,
         ownsProfile: flag(source.ownsProfile),
         owners,

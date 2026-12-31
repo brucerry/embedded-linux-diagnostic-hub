@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import { readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { setTimeout as wait } from 'node:timers/promises';
+import { ProcessSampler, readProcessTable, type ProcessRow } from './memory-resource-processes';
+import { validateProcessSample } from '../../scripts/lib/memory-assessment.mjs';
+import { stagedAssetHash } from './staged-workload';
+import type { QualificationDriver } from './memory-resource-core';
+
+export type Sample = Awaited<ReturnType<QualificationDriver['sampleProcesses']>>[number];
+export type Mode = 'normal' | 'forced';
+
+// Reuse one bounded read-only CIM projection on Windows. Starting another shell every
+// quarter second obscures the application being measured and perturbs its working set.
+export async function processTable() {
+    if (process.platform === 'linux') {
+        assert.equal(process.arch, 'x64');
+        return {
+            read: async () => {
+                // Native procfs fields, including the kernel start time in ticks. The hosted
+                // x86-64 Linux page size is 4096 bytes. No shell processes or command text needed.
+                const rows: ProcessRow[] = [];
+                for (const name of readdirSync('/proc')) {
+                    if (!/^\d+$/.test(name)) continue;
+                    try {
+                        const raw = readFileSync('/proc/' + name + '/stat', 'utf8');
+                        const fields = raw.slice(raw.lastIndexOf(')') + 2).split(' ');
+                        if (['Z', 'X', 'x'].includes(fields[0])) continue;
+                        rows.push({
+                            pid: Number(name),
+                            parent: Number(fields[1]),
+                            created: fields[19],
+                            rssBytes: Number(fields[21]) * 4096,
+                        });
+                    } catch (error) {
+                        if (
+                            !['ENOENT', 'ESRCH'].includes(
+                                (error as NodeJS.ErrnoException).code ?? '',
+                            )
+                        )
+                            throw error;
+                    }
+                }
+                return rows;
+            },
+            close: async () => {},
+        };
+    }
+    if (process.platform !== 'win32') return { read: readProcessTable, close: async () => {} };
+    const script = String.raw`
+$ErrorActionPreference="Stop"
+while ($null -ne [Console]::ReadLine()) {
+  $rows = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId,CreationDate,WorkingSetSize | ForEach-Object {
+    if ($_.CreationDate) {
+      [pscustomobject]@{pid=[int]$_.ProcessId; parent=[int]$_.ParentProcessId; created=$_.CreationDate.ToUniversalTime().ToString('o'); rssBytes=[long]$_.WorkingSetSize}
+    }
+  })
+  [Console]::WriteLine((ConvertTo-Json -InputObject $rows -Compress))
+}`;
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'ignore'],
+    });
+    const exit = once(child, 'close');
+    void exit.catch(() => {});
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
+        Symbol.asyncIterator
+    ]();
+    let current: Promise<ProcessRow[]> | undefined;
+    async function sample() {
+        child.stdin.write('sample\n');
+        const data = await Promise.race([lines.next(), wait(10000, null, { ref: false })]);
+        assert.ok(data && !data.done && data.value.length < 4194304);
+        const records: ProcessRow[] = JSON.parse(data.value);
+        assert.ok(Array.isArray(records) && records.length > 1);
+        return records;
+    }
+    const read = () =>
+        (current ??= sample().finally(() => {
+            current = undefined;
+        }));
+    await read();
+    return {
+        read,
+        close: async () => {
+            child.stdin.end();
+            assert.deepEqual(await Promise.race([exit, wait(8000, null, { ref: false })]), [
+                0,
+                null,
+            ]);
+        },
+    };
+}
+
+export async function monitorPids(
+    roots: number[],
+    read: () => Promise<ProcessRow[]>,
+    sampled: boolean,
+) {
+    assert.equal(new Set(roots).size, roots.length);
+    assert.ok(roots.every((pid) => Number.isSafeInteger(pid) && pid > 1));
+    const monitor = new ProcessSampler(roots, read);
+    let open = true,
+        collect = sampled;
+    const peaks = new Map<string, number>();
+    let samples = 0,
+        first = 0,
+        last = 0,
+        maxGap = 0;
+    let current: ReturnType<typeof monitor.sample> | undefined, failure: unknown;
+    const take = async () => {
+        if (failure) throw failure;
+        const rows = await monitor.sample();
+        const now = performance.now();
+        if (!samples) first = now;
+        else maxGap = Math.max(maxGap, now - last);
+        last = now;
+        samples++;
+        for (const row of rows)
+            if (row.state === 'running' && row.rssBytes !== null) {
+                const k = row.pid + '/' + row.created;
+                peaks.set(k, Math.max(peaks.get(k) ?? 0, row.rssBytes));
+            }
+        return rows;
+    };
+    const inspect = () =>
+        (current ??= take().finally(() => {
+            current = undefined;
+        }));
+    await inspect();
+    const loop = (async () => {
+        while (open) {
+            if (collect) await inspect();
+            await wait(250);
+        }
+    })().catch((e) => {
+        failure = e;
+    });
+    return {
+        inspect,
+        shutdown() {
+            collect = true;
+        },
+        async join() {
+            try {
+                const deadline = performance.now() + 15000;
+                let result;
+                for (;;) {
+                    result = await inspect();
+                    if (result.every((p) => p.state === 'terminated')) break;
+                    assert.ok(
+                        performance.now() < deadline,
+                        'An owned process was still running after normal exit.',
+                    );
+                    await wait(200);
+                }
+                await monitor.assertExited();
+                if (failure) throw failure;
+                return {
+                    roots,
+                    sampled,
+                    samples,
+                    first,
+                    last,
+                    maxGap,
+                    history: result.map(({ pid, created, state }) => ({
+                        pid,
+                        created,
+                        state,
+                        peakRssBytes: peaks.get(pid + '/' + created) ?? null,
+                    })),
+                };
+            } finally {
+                open = false;
+                await loop;
+            }
+        },
+    };
+}
+
+export function nodeMemory(
+    pid: number,
+    created: string,
+    role: string,
+    metrics: NodeJS.MemoryUsage,
+    rssBytes: number,
+) {
+    const value = {
+        pid,
+        created,
+        role,
+        state: 'running' as const,
+        rssBytes,
+        heapUsedBytes: metrics.heapUsed,
+        externalBytes: metrics.external,
+        arrayBuffersBytes: metrics.arrayBuffers,
+        unsupported: [],
+    };
+    validateProcessSample(value);
+    assert.ok(rssBytes > 0 && value.heapUsedBytes > 0);
+    return value;
+}
+
+export async function linuxRole(pid: number, engine: string, root: number) {
+    const line = (await fs.readFile('/proc/' + pid + '/cmdline', 'utf8'))
+        .split('\0')
+        .filter(Boolean);
+    assert.ok(line.length && line.join('').length < 262144);
+    const bin = path.basename(line[0]);
+    const type = line.find((v) => v.startsWith('--type='))?.slice(7);
+    if (pid === root) return 'browser';
+    if (type && /^[a-z-]+$/.test(type))
+        return type === 'utility' && line.some((a) => a.includes('NetworkService'))
+            ? 'network'
+            : type;
+    if (engine === 'webkit') {
+        if (/WebProcess/.test(bin)) return 'renderer';
+        if (/NetworkProcess/.test(bin)) return 'network';
+        if (/GPUProcess/.test(bin)) return 'gpu-process';
+        if (/MiniBrowser/.test(bin)) return 'browser-host';
+    }
+    if (engine === 'firefox') {
+        const comm = (await fs.readFile('/proc/' + pid + '/comm', 'utf8')).trim();
+        const types = new Map([
+            ['Socket Process', 'socket'],
+            ['WebExtensions', 'extensions'],
+            ['RDD Process', 'rdd'],
+            ['Utility Process', 'utility'],
+            ['Web Content', 'renderer'],
+            ['Privileged Cont', 'privileged'],
+            ['Isolated Web Co', 'renderer'],
+            ['WebIsolated', 'renderer'],
+        ]);
+        if (types.has(comm)) return types.get(comm)!;
+        if (line.includes('-contentproc')) {
+            const role = line.at(-1);
+            if (
+                role &&
+                /^(tab|socket|rdd|utility|gpu|forkserver|privilegedabout|extension)$/.test(role)
+            )
+                return role;
+            return 'content';
+        }
+        if (/forkserver/i.test(line[0])) return 'forkserver';
+    }
+    return 'browser-helper';
+}
+
+// The root executable and launch record are checked while the launched PID is live.
+export async function browserBinary(pid: number) {
+    const executable = await fs.realpath('/proc/' + pid + '/exe');
+    const flags = (await fs.readFile('/proc/' + pid + '/cmdline', 'utf8'))
+        .split('\0')
+        .filter(Boolean);
+    assert.ok(
+        !flags.some(
+            (a) => a === '--no-sandbox' || a.startsWith('--js-flags=') || a.includes('expose-gc'),
+        ),
+    );
+    const image = await stagedAssetHash(executable);
+    const launch = flags
+        .filter((a) => a.startsWith('-'))
+        .map((a) => a.replace(/^(--user-data-dir=).+$/, '$1<private-profile>'));
+    assert.ok(launch.length < 256);
+    return { executable, image, launch };
+}

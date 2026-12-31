@@ -212,14 +212,16 @@ function watchStreaming(page: Page) {
 
 export async function connectProductSsh(
     page: Page,
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     gatewayUrl = new URL(page.url()).origin,
 ) {
-    assert.equal(
-        new URL(gatewayUrl).origin,
-        new URL(page.url()).origin,
-        'Use the primary same-origin proxy; do not weaken shipping CSP.',
-    );
+    if (new URL(gatewayUrl).origin !== new URL(page.url()).origin) {
+        // The production gateway needs a browser-sent Origin even on GET. The shipping
+        // CSP permits a distinct HTTPS gateway. Restrict the fixture to its exact TLS listener.
+        assert.equal(gatewayUrl, gateway.descriptor.url);
+        assert.match(gatewayUrl, /^https:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
+        assert.match(new URL(page.url()).origin, /^https?:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/);
+    }
     await page.getByRole('button', { name: 'Overview', exact: true }).click();
     const connected = page.locator('.connection-button[data-connection="connected"]');
     if (await connected.count()) {
@@ -286,7 +288,7 @@ async function runOnce(page: Page) {
     await button.click();
 }
 async function targetUntil(
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     predicate: (value: ProductTargetSnapshot) => boolean,
 ) {
     const deadline = Date.now() + 10000;
@@ -306,7 +308,7 @@ async function newCapture(page: Page, before: Set<string>, command: string) {
 
 export async function exerciseProductSsh(
     page: Page,
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     context: {
         ordinal: number;
         payloadBytes: number;
@@ -619,12 +621,31 @@ export async function exerciseProductSsh(
         // Opening catalog runs the real repository recovery after actual world destruction.
         const row = await newCapture(page, before, command);
         assert.equal(row.state, 'incomplete');
-        assert.equal(row.observedBytes, null);
+        // The synthetic command was gated before its very first output byte. A renderer
+        // that commits its pagehide failure can know the exact (empty) prefix. If the
+        // realm was destroyed first, repository recovery must preserve the unknown tail.
+        assert.equal(row.committedBytes, 0);
+        if (row.observedBytes === null) {
+            assert.deepEqual(row.failure, {
+                code: 'io',
+                message: 'Capture interrupted before final commit; uncommitted tail is unknown.',
+            });
+        } else {
+            assert.equal(row.observedBytes, 0);
+            assert.deepEqual(row.failure, {
+                code: 'io',
+                message: 'SSH observation delivery was interrupted.',
+            });
+        }
         const read = await summary(page, row.id);
         assert.equal(read.crcAndBoundariesVerified, true);
-        assert.notEqual(read.outcome?.completion, 'exit');
+        assertInterruptedProductSshRead(row, read);
+        assert.equal(read.bytes, 0);
+        assert.equal(read.frames, 0);
         captureIds.push(row.id);
         await receipt('client-reload-loss', {
+            failure: row.failure,
+            frames: read.frames,
             captureId: row.id,
             state: row.state,
             observedBytes: row.observedBytes,
@@ -665,3 +686,9 @@ export async function exerciseProductSsh(
     }
     return { receipts, capturedBytes, captureIds, catalog: await catalog(page) };
 }
+
+type SshConnectionFixture = Pick<ProductGateway, 'control' | 'descriptor'> & {
+    snapshotOwners(): Promise<
+        Pick<Awaited<ReturnType<ProductGateway['snapshotOwners']>>, 'product' | 'target'>
+    >;
+};

@@ -147,6 +147,17 @@ export default function StoredSerialResults(props: Props) {
         try {
             const native = window.diagnosticHub?.nativeResultsExport;
             if (native) {
+                // A native save dialog comes before the first report chunk. Confirm an
+                // apparently empty filter against the store before asking for a filename.
+                // Never infer empty membership from a debounced or paged display.
+                if (scope === 'filtered' && !rows.length) {
+                    const current = await catalogPage(store, exportFilter);
+                    if (!current.records.length && current.next === null)
+                        throw new CaptureStorageError(
+                            'invalid',
+                            'No stored captures match this export.',
+                        );
+                }
                 if (nativeExportSequence >= 0x7fffffff)
                     throw new Error('Export request limit reached. Reopen Hub to continue.');
                 const id = ++nativeExportSequence;
