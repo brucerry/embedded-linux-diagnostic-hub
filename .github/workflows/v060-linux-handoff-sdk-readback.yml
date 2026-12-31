@@ -1,0 +1,135 @@
+name: Verify the staged Linux AppImage handoff and exact native release cases
+
+on:
+    push:
+        branches: [ci/v060-linux-handoff-sdk-readback]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+    TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+
+jobs:
+    handoff:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        name: Portable handoff on ${{ matrix.lane }}
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 35
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - { lane: linux-x64, runner: ubuntu-22.04, asset: Diagnostic-Hub-linux-x64.AppImage }
+        env:
+            HUB_LANE: ${{ matrix.lane }}
+            HUB_ASSET: ${{ matrix.asset }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 5
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Select and rehash the unchanged base release binary
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD~4)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$TREE"
+                  python3 -I -B scripts/ci/stage-f133128-publication-preflight.py "$HUB_LANE" candidate/release "$RUNNER_TEMP"
+            - name: Prepare frozen inputs for the existing release tests
+              working-directory: candidate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node scripts/verify-shipping-ssh2.cjs
+                  npm run build
+                  mkdir -p validation/update-handoff
+            - name: Stage the exact launcher needed by the original Linux release consumer
+              working-directory: candidate
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  npm run package:launchers
+                  (cd release && sha256sum download-run.sh > download-run.sh.sha256)
+            - name: Prepare the pinned Linux SDK for the companion build
+              if: runner.os == 'Linux'
+              shell: bash
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -I -B scripts/prepare-linux-private-sdk.py
+            - name: Compile the pinned Linux installer companion after environment handoff
+              working-directory: candidate
+              shell: bash
+              run: PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run build:linux-native
+            - name: Build a synthetic 0.6.1 portable update for the exact 0.6.0 input
+              working-directory: candidate
+              run: node scripts/build-update-fixture.mjs
+            - name: Verify the real AppImage update, saved report restore and relaunch
+              if: runner.os == 'Linux'
+              working-directory: candidate
+              shell: bash
+              env:
+                  HUB_TEST_SANDBOX: '1'
+              run: |
+                  set -euo pipefail
+                  chmod +x "release/$HUB_ASSET"
+                  xvfb-run -a npm run test:desktop-update | tee validation/update-handoff/desktop-update.log
+            - name: Bind the observed handoff fixture and verify the original binary again
+              shell: bash
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  import { hashFile } from './scripts/lib/staged-artifact-gate.mjs';
+                  const env = process.env;
+                  const artifact = await hashFile('release/' + env.HUB_ASSET);
+                  assert.equal(await readFile('release/' + env.HUB_ASSET + '.sha256', 'utf8'),
+                      artifact.sha256 + '  ' + env.HUB_ASSET + '\n');
+                  const fixture = JSON.parse(await readFile('validation/update-handoff/fixture.json'));
+                  assert.equal(fixture.sourceFixture, true);
+                  assert.equal(fixture.baseVersion, '0.6.0');
+                  assert.equal(fixture.nextVersion, '0.6.1');
+                  assert.equal((await hashFile(fixture.baseExecutable)).sha256, artifact.sha256);
+                  const future = await hashFile(fixture.futureExecutable);
+                  assert.notEqual(future.sha256, artifact.sha256);
+                  await writeFile('validation/update-handoff/staged-base-and-future.json', JSON.stringify({
+                      sourceCommit: env.CANDIDATE, sourceTree: env.TREE, runId: env.GITHUB_RUN_ID,
+                      runAttempt: env.GITHUB_RUN_ATTEMPT, baseVersion: fixture.baseVersion,
+                      fixtureVersion: fixture.nextVersion, base: artifact, future,
+                      releaseAcceptance: false,
+                  }, null, 2) + '\n', { flag: 'wx' });
+                  JS
+            - name: Verify all native runtime cases at the release boundary
+              if: ${{ !cancelled() }}
+              working-directory: candidate
+              run: node ../scripts/ci/replay-f133128-native-release-checks.mjs linux-x64 validation/publication-preflight
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: exact-staged-linux-portable-handoff-retake
+                  path: |
+                      candidate/validation/update-handoff/
+                      candidate/validation/publication-preflight/
+                  if-no-files-found: warn
+                  retention-days: 30
