@@ -171,6 +171,25 @@ export function inspectInstallerCaseObservation(value, item, expected) {
     assert.equal(value.observation, null, 'Unsupported installer observation contract.');
     return 'unsupported-native-case';
 }
+async function readInstallerCase(ref, readBytes) {
+    const bytes = await readBytes(ref.path, INSTALLER_CASE_LIMIT);
+    assert.ok(
+        Buffer.isBuffer(bytes) &&
+            bytes.length === ref.bytes &&
+            bytes.length <= INSTALLER_CASE_LIMIT &&
+            hash(bytes) === ref.sha256,
+        'Installer lifecycle evidence changed after verification.',
+    );
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const value = JSON.parse(text);
+    assert.equal(
+        JSON.stringify(value) + '\n',
+        text,
+        'Require canonical complete installer case JSON.',
+    );
+    return value;
+}
+
 /** Reads all case projections before returning a blocked verdict. This can validate real
  * records when supplied, but currently no admitted qualifying installer producer exists. */
 export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected, readBytes) {
@@ -183,22 +202,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
     const observations = [];
     const linuxFolderLineages = new Map();
     for (const item of receipt.cases) {
-        const ref = item.lifecycleEvidence;
-        const bytes = await readBytes(ref.path, INSTALLER_CASE_LIMIT);
-        assert.ok(
-            Buffer.isBuffer(bytes) &&
-                bytes.length === ref.bytes &&
-                bytes.length <= INSTALLER_CASE_LIMIT &&
-                hash(bytes) === ref.sha256,
-            'Installer lifecycle evidence changed after verification.',
-        );
-        const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-        const value = JSON.parse(text);
-        assert.equal(
-            JSON.stringify(value) + '\n',
-            text,
-            'Require canonical complete installer case JSON.',
-        );
+        const value = await readInstallerCase(item.lifecycleEvidence, readBytes);
         const status = inspectInstallerCaseObservation(value, item, expected);
         if (value.observation?.kind === 'macos-owned-offline-launch/v2') {
             await readMacOfflineRecords(value.observation, readBytes);
@@ -218,7 +222,7 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&
             value.observation?.kind === LINUX_FOLDER_CASES[item.id]
         )
-            linuxFolderLineages.set(item.id, value.observation.lineage);
+            linuxFolderLineages.set(item.id, { item, lineage: value.observation.lineage });
         observations.push({ caseId: item.id, status });
     }
     for (const effect of [
@@ -232,13 +236,41 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
     ]) {
         const witness = linuxFolderLineages.get('linux-folder:' + effect);
         if (!witness) continue;
-        assert.ok(
-            linuxFolderLineages.has('linux-folder:install'),
-            'Missing Linux install lineage.',
-        );
+        const install = linuxFolderLineages.get('linux-folder:install');
+        assert.ok(install, 'Missing Linux install lineage.');
+        let lineage = install.lineage;
+        if (effect === 'repair' || effect === 'interrupted-recovery') {
+            // These cases may start from independent installations of the same archive.
+            const extra = witness.item.evidence.find(
+                ({ path }) => path === 'cases/linux-folder/' + effect + '/prior-install.json',
+            );
+            if (extra) {
+                keys(extra, ['path', 'bytes', 'sha256']);
+                const prior = await readInstallerCase(extra, readBytes);
+                assert.equal(prior.observation?.kind, LINUX_FOLDER_CASES['linux-folder:install']);
+                inspectInstallerCaseObservation(prior, install.item, expected);
+                lineage = prior.observation.lineage;
+                for (const role of [
+                    'manifest',
+                    'envelopeDescriptor',
+                    'normalizedEnvelopeManifest',
+                    'inventory',
+                ])
+                    assert.deepEqual(
+                        lineage[role],
+                        install.lineage[role],
+                        'Linux fixture payload inventory changed.',
+                    );
+                assert.notDeepEqual(
+                    lineage.owner,
+                    install.lineage.owner,
+                    'Linux fixture reused the primary install owner.',
+                );
+            }
+        }
         assert.deepEqual(
-            witness,
-            linuxFolderLineages.get('linux-folder:install'),
+            witness.lineage,
+            lineage,
             'Linux ' + effect + ' case does not match same-run install lineage.',
         );
     }
