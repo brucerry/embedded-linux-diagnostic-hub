@@ -93,16 +93,17 @@ async function main() {
         };
         const profileProof = await app.evaluate(({ app }) => app.getPath('userData'));
         assert.equal((await realpath(profileProof)).toLowerCase(), profile.toLowerCase());
-        await app.evaluate(({ dialog, session }) => {
+        await app.evaluate(({ dialog, session }, observeNativeDownload) => {
             const state = { path: '', download: '' };
             Object.assign(globalThis, { automationDownloadObservation: state });
             dialog.showSaveDialog = async () => ({ canceled: false, filePath: state.path });
+            if (!observeNativeDownload) return;
             session.defaultSession.on('will-download', (_event, item) => {
                 if (!state.path) throw Error('No reviewed fixture output for native download.');
                 item.setSavePath(state.path);
                 item.once('done', (_event, serviceState) => (state.download = serviceState));
             });
-        });
+        }, !portable);
         await page.getByRole('button', { name: 'Connect device', exact: true }).first().click();
         const modal = page.getByRole('dialog', { name: 'Connect a Linux device' });
         await modal.getByLabel('Hostname or IP address').fill(fixture.options.host);
@@ -126,6 +127,13 @@ async function main() {
                     state.path = output;
                     state.download = '';
                 }, file);
+                if (portable && name !== 'capture.json') {
+                    const [download] = await Promise.all([page.waitForEvent('download'), action()]);
+                    await download.saveAs(file);
+                    assert.equal(await download.failure(), null);
+                    assert.ok((await stat(file)).size <= 16 * 1024 ** 2);
+                    return readFile(file);
+                }
                 await action();
                 if (name === 'capture.json') {
                     await expect(page.getByText('Export saved.', { exact: true })).toBeVisible();
@@ -154,6 +162,7 @@ async function main() {
             assert.ok(app);
             return app;
         }
+        await page.getByRole('button', { name: 'Overview', exact: true }).click();
         await page.getByRole('button', { name: 'Disconnect device', exact: true }).click();
         await expect.poll(fixture.connectedSessions).toBe(0);
         const gc = await observePackagedDesktopGC(app, page, mode);

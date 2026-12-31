@@ -2,7 +2,7 @@ name: Verify stored Automation in the stock native packages
 
 on:
     push:
-        branches: [ci/v060-native-automation-f133128-retake]
+        branches: [ci/v060-native-automation-download-retake]
 
 permissions:
     actions: read
@@ -52,6 +52,14 @@ jobs:
                       build: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
                       artifact: '18304432122'
                       digest: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                    - lane: macos-x64
+                      runner: macos-15-intel
+                      archive: Diagnostic-Hub-macos-x64.zip
+                      run: '52901770752'
+                      job: '163778007062'
+                      build: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+                      artifact: '18305396422'
+                      digest: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
         env:
             ARCHIVE: ${{ matrix.archive }}
             BUILD_RUN: ${{ matrix.run }}
@@ -62,7 +70,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 5
+                  fetch-depth: 6
                   persist-credentials: false
             - uses: actions/setup-node@v7
               with:
@@ -72,8 +80,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD~4)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
-                  test "$(git rev-parse 'HEAD~4^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+                  test "$(git rev-parse HEAD~5)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  test "$(git rev-parse 'HEAD~5^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
                   npm ci --ignore-scripts --no-audit --no-fund
                   node scripts/verify-shipping-ssh2.cjs
             - name: Verify and stage the exact previously selected native package
