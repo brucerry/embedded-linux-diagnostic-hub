@@ -62,6 +62,21 @@ assert.match(commit, /^[a-f0-9]{40}$/);
 assert.match(runId, /^[1-9]\d+$/);
 assert.equal(runAttempt, '1');
 const gc = mode === 'forced';
+const hosted = JSON.parse(await fs.readFile('validation/shipping/hosted.json', 'utf8'));
+assert.deepEqual(hosted, {
+    repository: 'brucerry/embedded-linux-diagnostic-hub',
+    runId,
+    runAttempt,
+    jobId: hosted.jobId,
+    jobKey: process.env.GITHUB_JOB,
+    sourceCommit: commit,
+    runner: process.env.RUNNER_NAME,
+    kind,
+    mode,
+    purpose,
+    pair: purpose === 'calibration' ? Number(process.env.HUB_PAIR) : null,
+});
+assert.match(hosted.jobId, /^[1-9]\d+$/);
 const here = fileURLToPath(import.meta.url);
 async function durable(file: string, data: unknown) {
     const stream = await fs.open(file, 'wx', 0o600);
@@ -113,6 +128,10 @@ async function child(owner: ProductRunOwner) {
             arch: process.arch,
             release: os.release(),
             image: process.env.ImageOS ?? 'unreported',
+            revision: process.env.ImageVersion,
+            logicalProcessors: os.cpus().length,
+            memoryGiB: Math.round(os.totalmem() / 1024 ** 3),
+            environment: process.env.RUNNER_ENVIRONMENT,
         };
         const tableRow = (await table.read()).find((r) => r.pid === process.pid);
         assert.ok(tableRow?.created);
@@ -184,6 +203,11 @@ async function child(owner: ProductRunOwner) {
             if (!images) {
                 images = await runtimeBinaries(processes, table.read);
                 const binding = {
+                    hosted,
+                    hardware: {
+                        cpu: [...new Set(os.cpus().map((c) => c.model.trim()))].sort(),
+                        memory: os.totalmem(),
+                    },
                     source,
                     kind,
                     mode,
@@ -221,7 +245,7 @@ async function child(owner: ProductRunOwner) {
                           : 'unreviewed-product-calibration',
                 });
             }
-            validateSampleSeries(images, processes);
+            validateSampleSeries(images, processes, kind);
             const { stateKey, diskRecords } = plan;
             const diskBytes = checkpoint.disk.usageBytes;
             const cache = {
@@ -466,6 +490,7 @@ async function supervise() {
     const record = {
         schemaVersion: 1,
         kind: 'shipping-process-closure',
+        hosted,
         job,
         purpose,
         observer,

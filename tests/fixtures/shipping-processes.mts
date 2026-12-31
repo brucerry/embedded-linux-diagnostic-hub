@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 import { setTimeout as wait } from 'node:timers/promises';
-import { ProcessSampler, readProcessTable, type ProcessRow } from './memory-resource-processes';
+import { ProcessSampler, type ProcessRow } from './memory-resource-processes';
 import { validateProcessSample } from '../../scripts/lib/memory-assessment.mjs';
 import { stagedAssetHash } from './staged-workload';
 import type { QualificationDriver } from './memory-resource-core';
@@ -50,7 +50,8 @@ export async function processTable() {
             close: async () => {},
         };
     }
-    if (process.platform !== 'win32') return { read: readProcessTable, close: async () => {} };
+    const mac = process.platform === 'darwin';
+    assert.ok(mac || process.platform === 'win32');
     const script = String.raw`
 $ErrorActionPreference="Stop"
 while ($null -ne [Console]::ReadLine()) {
@@ -61,10 +62,14 @@ while ($null -ne [Console]::ReadLine()) {
   })
   [Console]::WriteLine((ConvertTo-Json -InputObject $rows -Compress))
 }`;
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'ignore'],
-    });
+    const child = spawn(
+        mac ? process.env.HUB_MACOS_SAMPLER! : 'powershell.exe',
+        mac ? [] : ['-NoProfile', '-NonInteractive', '-Command', script],
+        {
+            windowsHide: true,
+            stdio: ['pipe', 'pipe', 'ignore'],
+        },
+    );
     const exit = once(child, 'close');
     void exit.catch(() => {});
     const lines = createInterface({ input: child.stdout, crlfDelay: Infinity })[
@@ -134,7 +139,7 @@ export async function monitorPids(
     await inspect();
     const loop = (async () => {
         // Measure each cadence from the prior sampling start, including the
-        // time spent reading CIM/ps. Never queue a concurrent or catch-up read.
+        // time spent reading CIM/libproc. Never queue a concurrent or catch-up read.
         while (open) {
             const began = performance.now();
             if (collect) await inspect();

@@ -15,6 +15,7 @@ const {
     HUB_PURPOSE: purpose,
 } = process.env;
 const source = await shippingSource(sourceCommit);
+const hosted = JSON.parse(await readFile('validation/shipping/hosted.json', 'utf8'));
 assert.equal(runAttempt, '1');
 const required =
     shippingLane(kind) === 'desktop'
@@ -26,6 +27,7 @@ const artifacts = await Promise.all(
 let base;
 for (const observer of purpose === 'calibration' ? ['250ms', 'disabled'] : ['250ms']) {
     const selected = {
+        hosted,
         kind,
         mode,
         purpose,

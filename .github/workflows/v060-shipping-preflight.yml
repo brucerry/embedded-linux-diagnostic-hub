@@ -4,11 +4,15 @@ name: Diagnostic Hub v0.6.0 full workload rehearsal (no publication)
         branches:
             - ci/v060-integrated-product-*
             - ci/v060-integrated-duration-*
+            - ci/v060-integrated-mac-*
+            - ci/v060-integrated-linuxtrial-*
+            - ci/v060-integrated-webtrial-*
 env:
     HUB_CANDIDATE: ${{ github.sha }}
     HUB_PURPOSE:
-        ${{ startsWith(github.ref_name, 'ci/v060-integrated-duration-') && 'calibration' ||
-        'preflight' }}
+        ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+        contains(github.ref_name, 'long-')) && 'calibration' || 'preflight' }}
+    HUB_PAIR: '1'
 permissions:
     contents: read
     actions: read
@@ -18,7 +22,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-windows-'))
         runs-on: windows-latest
         timeout-minutes: 50
         steps:
@@ -80,7 +86,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-linuxtrial-'))
         runs-on: ubuntu-22.04
         timeout-minutes: 45
         steps:
@@ -127,7 +135,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-webtrial-'))
         steps:
             - uses: actions/checkout@v6
               with:
@@ -163,7 +173,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-linuxtrial-'))
         runs-on: ubuntu-22.04
         needs: stage-linux
         timeout-minutes: 96
@@ -201,6 +213,11 @@ jobs:
                   set -euo pipefail
                   sudo apt-get update
                   sudo apt-get install -y --no-install-recommends fluxbox wmctrl xdotool xvfb xauth
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
@@ -222,7 +239,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-windows-'))
         runs-on: windows-latest
         needs: stage-windows
         timeout-minutes: 96
@@ -253,6 +272,11 @@ jobs:
               with:
                   name: Diagnostic-Hub-win-x64
                   path: release
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: bash scripts/ci/shipping-lab.sh
@@ -274,7 +298,9 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-webtrial-'))
         runs-on: ubuntu-22.04
         needs: stage-web
         timeout-minutes: 96
@@ -322,6 +348,11 @@ jobs:
                   if [ "$engine" = gateway ]; then engine=chromium; fi
                   npx --no-install playwright install --with-deps "$engine"
                   node scripts/build-portable-web.mjs
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
@@ -381,6 +412,11 @@ jobs:
             - name: Exercise the staged helper and select its actual installed app
               shell: bash
               run: node tests/macos-installer-smoke.mjs
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: bash scripts/ci/shipping-lab.sh
@@ -398,4 +434,6 @@ jobs:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.repository.private == false && github.event_name == 'push' && (github.ref
             == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
-            github.run_attempt == 1
+            github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
+            || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            startsWith(github.ref_name, 'ci/v060-integrated-mac-'))

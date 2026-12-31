@@ -39,7 +39,9 @@ case "$HUB_SCOPE" in
     darwin-arm64|darwin-x64)
         asset="$PWD/release/Diagnostic-Hub-macos-${HUB_SCOPE#darwin-}.zip"
         executable="${HUB_TEST_EXECUTABLE:?}"
-        test -f "$executable";;
+        test -f "$executable"
+        export HUB_MACOS_SAMPLER="$RUNNER_TEMP/hub-process-table"
+        xcrun clang -Wall -Wextra -Werror -O2 scripts/ci/shipping-macos-processes.c -o "$HUB_MACOS_SAMPLER";;
     chromium|firefox|webkit|gateway)
         asset="$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"
         HUB_STOCK_GATEWAY_ARCHIVE="$PWD/release/Diagnostic-Hub-Gateway-0.6.0.tar.gz"
