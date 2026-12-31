@@ -238,3 +238,25 @@ test('all evidence sync/close operations run after faults and file reads enforce
         await fs.rm(root, { recursive: true });
     }
 });
+
+test('component receipts require both SSH transfers, stream split and a cancelled predecessor', () => {
+    for (const field of [
+        'acknowledged',
+        'committed',
+        'observed',
+        'stdout',
+        'stderr',
+        'completion',
+        'cancelled',
+        'commands',
+    ]) {
+        for (const run of ['initial', 'rearmed']) {
+            const f = collectionFixture();
+            const record = f.rows.filter((row) => row.stage === 'before-store-close').at(-1).data
+                .detail.ssh;
+            if (field === 'commands' || field === 'cancelled') delete record[field];
+            else delete record[run][field];
+            assert.throws(() => validateFastCollection(f), /Incomplete SSH/);
+        }
+    }
+});
