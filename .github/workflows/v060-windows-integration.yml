@@ -1,0 +1,83 @@
+name: Exercise a single Windows Setup across native maintenance jobs
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-win-*
+permissions:
+    contents: read
+    actions: read
+jobs:
+    windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - name: Build the shipping Setup from the verified Windows payload
+              shell: pwsh
+              run: |
+                  $env:GITHUB_SHA = $env:CANDIDATE
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run checksums
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Record signing status
+              shell: pwsh
+              run: |
+                  $signature = (Get-AuthenticodeSignature release/Diagnostic-Hub.exe).Status.ToString()
+                  if ($signature -notin @('Valid', 'NotSigned')) { throw "Unexpected signature status: $signature" }
+                  if ($env:SIGNING_CONFIGURED -eq 'true' -and $signature -ne 'Valid') { throw 'Signing was configured but the executable is unsigned.' }
+                  $manifest = @{ version = (Get-Content package.json | ConvertFrom-Json).version; commit = $env:GITHUB_SHA; signature = $signature }
+                  $manifest | ConvertTo-Json | Set-Content release/build-info.json -Encoding utf8
+              env:
+                  SIGNING_CONFIGURED: 'false'
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: |
+                      release/Diagnostic-Hub.exe
+                      release/Diagnostic-Hub.exe.sha256
+                      release/build-info.json
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.sha256
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.info.json
+                  if-no-files-found: error
+            - run: npm run package:launchers
+            - run: npm run checksums
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: installer-launchers
+                  path: release/download-run*
+                  if-no-files-found: error
+                  retention-days: 14
+        env:
+            CANDIDATE: ${{ github.sha }}
+    observe:
+        needs: windows
+        uses: ./.github/workflows/qualify-windows-installer.yml
