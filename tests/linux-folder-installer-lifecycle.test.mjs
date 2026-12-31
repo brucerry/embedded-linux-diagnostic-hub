@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import test from 'node:test';
 import { consumeInstallerLifecycleEvidence } from '../scripts/lib/installer-lifecycle-evidence.mjs';
 import { installerMemoryFixture } from './fixtures/installer-lifecycle-memory.mjs';
@@ -443,4 +444,44 @@ test('native pristine same-version repair is a separate unqualified witness', as
         altered.change('linux-folder:repair', change);
         await assert.rejects(read(altered));
     }
+});
+
+test('replays an isolated repair install against the same shipping folder payload', async () => {
+    const repairId = 'linux-folder:repair';
+    function isolatedFixture(changePrior = () => {}) {
+        const f = repairFixture();
+        const prior = structuredClone(f.values.get('linux-folder:install'));
+        prior.observation.lineage.owner = digest('c');
+        f.change(repairId, (row) => {
+            row.observation.lineage = structuredClone(prior.observation.lineage);
+        });
+        changePrior(prior);
+        const bytes = Buffer.from(JSON.stringify(prior) + '\n');
+        const path = 'cases/linux-folder/repair/prior-install.json';
+        const item = f.receipt.cases.find(({ id }) => id === repairId);
+        f.files.set(path, bytes);
+        item.evidence.push({
+            path,
+            bytes: bytes.length,
+            sha256: createHash('sha256').update(bytes).digest('hex'),
+        });
+        return { f, item };
+    }
+    const { f, item } = isolatedFixture();
+    const replay = await read(f);
+    assert.equal(replay.releaseAcceptance, false);
+    item.evidence.pop();
+    await assert.rejects(read(f), /does not match same-run install lineage/);
+    for (const change of [
+        (prior) => (prior.runId = '124'),
+        (prior) => (prior.sourceCommit = 'b'.repeat(40)),
+        (prior) => (prior.package.sha256 = 'c'.repeat(64)),
+        (prior) => (prior.observation.effect.explicitConfirmation = false),
+        (prior) => (prior.observation.lineage.owner = digest('d')),
+        (prior) => {
+            prior.observation.lineage.inventory.sha256 = 'd'.repeat(64);
+            prior.observation.effect.installedInventory.sha256 = 'd'.repeat(64);
+        },
+    ])
+        await assert.rejects(read(isolatedFixture(change).f));
 });
