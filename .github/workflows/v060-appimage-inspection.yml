@@ -1,0 +1,67 @@
+name: AppImage scratch retirement inspection
+'on':
+  push:
+    branches:
+    - ci/v060-integrated-inspect-*
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private
+      == false && github.event_name == 'push' && (github.ref == 'refs/tags/v0.6.0' || startsWith(github.ref,
+      'refs/heads/ci/v060-integrated-')) && github.run_attempt == 1
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        persist-credentials: false
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24.22.2
+        package-manager-cache: false
+    - name: Install pinned dependencies
+      shell: bash
+      run: npm ci --ignore-scripts --no-fund --no-audit
+    - uses: actions/download-artifact@v4
+      with:
+        run-id: 52976489569
+        github-token: ${{ github.token }}
+        artifact-ids: '18334022792'
+        merge-multiple: true
+        path: release
+    - name: Identify residual extraction after clean exit
+      shell: bash
+      run: |-
+        set -euo pipefail
+        umask 077
+        cd release
+        sha256sum --check Diagnostic-Hub-linux-x64.AppImage.sha256
+        chmod 0700 Diagnostic-Hub-linux-x64.AppImage
+        ./Diagnostic-Hub-linux-x64.AppImage --appimage-version
+        head -c 400000 Diagnostic-Hub-linux-x64.AppImage|strings | grep -Ei 'CLEANUP|rm_recursive|extract_and_run|appimage_extracted|failed to remove|cache directory' || true
+        cd ..
+        xvfb-run -a node --input-type=module <<'JS'
+        import { _electron as electron } from '@playwright/test';
+        import fs from 'node:fs/promises';
+        import {setTimeout as wait} from 'node:timers/promises';
+        import path from 'node:path';
+        import assert from 'node:assert/strict';
+        const root=await fs.mkdtemp('/tmp/hub-soak-');
+        const p=await fs.mkdtemp(root+'/profile-');
+        for (const mask of [0o077,0o022,0o077]) {
+        process.umask(mask);
+        const ex=await fs.mkdtemp(root+'/ai-');
+        const app=await electron.launch({executablePath:path.resolve('release/Diagnostic-Hub-linux-x64.AppImage'),args:['--appimage-extract-and-run','--user-data-dir='+p],env:{HOME:process.env.HOME,PATH:process.env.PATH,DISPLAY:process.env.DISPLAY,XAUTHORITY:process.env.XAUTHORITY, TMPDIR:ex,APPIMAGE_EXTRACT_AND_RUN:'1'},chromiumSandbox:true,timeout:45000});
+        const child=app.process();
+        const page=await app.firstWindow({ timeout:30000 });
+        const d=await app.evaluate(()=>process.env.APPDIR);
+        assert.equal(path.dirname(d),ex);
+        const dirs=async()=>{const r=await fs.readdir(d,{recursive:true,withFileTypes:true});let modes={};for(const {parentPath,name} of r.filter(x=>x.isDirectory())){const {mode}=await fs.lstat(path.join(parentPath,name));const n=(mode&0o777).toString(8);modes[n]=(modes[n]??0)+1;}console.log(mask,'entries',r.length,'modes',modes,'first',r.slice(0,10).map(x=>x.name))};
+        await dirs();
+        await page.getByRole('heading',{name:'Device overview'}).waitFor({timeout:20000});
+        await app.close(); await wait(3000);console.log('close',child.exitCode,child.signalCode,'scratch',await fs.readdir(ex));
+        if((await fs.readdir(ex)).includes(path.basename(d)))await dirs();
+        }
+        JS
