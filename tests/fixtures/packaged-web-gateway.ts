@@ -21,7 +21,9 @@ const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
 async function availablePort() {
     const server = bind();
-    server.listen(0, host);
+    // Exercise the default unprivileged Gateway port on this isolated worker.
+    // Keep it distinct from the OS ephemeral ports for SSH, TLS and the observer.
+    server.listen(8787, host);
     await once(server, 'listening', { signal: AbortSignal.timeout(5000) });
     const { port } = server.address() as AddressInfo;
     await new Promise<void>((resolve, reject) =>
@@ -218,6 +220,19 @@ export async function packagedWebGateway(
                 assert.equal(activeSessions, 0);
                 assert.equal(target.connectedSessions(), 0);
                 for (let i = 0; i < 40; i++) {
+                    // The client can read the last body byte before the Gateway
+                    // sees close. Wait for its own HTTP owners to retire before
+                    // the two /proc reads. A partially observed census still fails.
+                    const owners = await observer!.owners();
+                    if (
+                        owners.requestTasks !== 0 ||
+                        owners.httpSockets !== 0 ||
+                        owners.httpResponses !== 0 ||
+                        owners.httpBodyReaders !== 0
+                    ) {
+                        await wait(50);
+                        continue;
+                    }
                     const observed = await observer!.sample();
                     if (observed.socketCensus.sha256 === initial.socketCensus.sha256) {
                         const product = await observer!.owners();
@@ -264,7 +279,22 @@ export async function packagedWebGateway(
         try {
             await close();
         } catch (cleanup) {
-            throw new AggregateError([error, cleanup], 'Gateway startup and cleanup failed.');
+            const stage = stderr.includes('Gateway could not bind its configured address.')
+                ? 'bind'
+                : !stdout.includes('Diagnostic Hub gateway listening on')
+                  ? 'launch'
+                  : observer
+                    ? 'initial observation'
+                    : 'runtime attachment';
+            const code = (error as NodeJS.ErrnoException | undefined)?.code;
+            throw new AggregateError(
+                [error, cleanup],
+                'Gateway startup and cleanup failed at ' +
+                    stage +
+                    (typeof code === 'string' && /^E[A-Z_]{1,24}$/.test(code)
+                        ? ' (' + code + ')'
+                        : ''),
+            );
         }
         throw error;
     }
