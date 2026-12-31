@@ -2,87 +2,21 @@ name: Exercise successor Linux shipping packages on the documented desktops
 
 on:
     push:
-        branches: [ci/v060-linux-shipped-functions-retake]
+        branches: [ci/v060-linux-distro-functional-retake]
 
 permissions:
     contents: read
+    actions: read
 
 env:
     CANDIDATE: c2adedca1609f82992ac427062fd6370bc723354
 
 jobs:
-    build:
+    gnome:
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.before == '0000000000000000000000000000000000000000' &&
             github.run_attempt == 1
-        runs-on: ubuntu-22.04
-        timeout-minutes: 45
-        steps:
-            - uses: actions/checkout@v6
-              with:
-                  ref: ${{ env.CANDIDATE }}
-                  persist-credentials: false
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: '24.22.2'
-                  package-manager-cache: false
-            - run: |
-                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
-                  npm ci --ignore-scripts
-                  node scripts/verify-shipping-ssh2.cjs
-            - name: Prepare the private SDK for the native Linux build
-              run: |
-                  set -euo pipefail
-                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
-                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
-            - name: Build the exact Linux distribution archives
-              run: |
-                  set -euo pipefail
-                  PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
-                  npm run verify:linux
-                  GITHUB_SHA="$CANDIDATE" node scripts/record-linux-build.mjs
-                  npm run checksums
-            - name: Exercise packaged SSH, trust, reports and updates on the shipping AppImage
-              env:
-                  HUB_TEST_SANDBOX: '1'
-                  HUB_TEST_APPIMAGE: '1'
-                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
-                  HUB_NATIVE_CYCLES: '100'
-              run: xvfb-run -a node --import tsx tests/desktop-smoke.ts
-            - name: Exercise the actual shipping folder archive
-              env:
-                  HUB_TEST_SANDBOX: '1'
-              run: |
-                  set -euo pipefail
-                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-shipped-folder.XXXXXXXX")"
-                  (cd release && sha256sum -c Diagnostic-Hub-linux-x64.tar.gz.sha256)
-                  tar --no-same-owner --no-same-permissions -xzf release/Diagnostic-Hub-linux-x64.tar.gz -C "$scratch"
-                  export HUB_TEST_EXECUTABLE="$scratch/Diagnostic-Hub-linux-x64/AppRun"
-                  export HUB_STAGED_ASSET=Diagnostic-Hub-linux-x64.tar.gz
-                  export HUB_STAGED_IDENTITY="$RUNNER_TEMP/shipped-folder-runtime.json"
-                  xvfb-run -a node --import tsx tests/staged-artifact-native.mts
-                  xvfb-run -a node --import tsx tests/desktop-smoke.ts
-            - uses: actions/upload-artifact@v4
-              with:
-                  name: Diagnostic-Hub-linux-x64
-                  path: |
-                      release/Diagnostic-Hub-linux-x64.AppImage
-                      release/Diagnostic-Hub-linux-x64.AppImage.sha256
-                      release/Diagnostic-Hub-linux-x64.tar.gz
-                      release/Diagnostic-Hub-linux-x64.tar.gz.sha256
-                      release/linux-build-info.json
-                  if-no-files-found: error
-            - uses: actions/upload-artifact@v4
-              if: ${{ !cancelled() }}
-              with:
-                  name: linux-shipped-function-evidence
-                  path: |
-                      ${{ runner.temp }}/shipped-folder-runtime.json
-                      test-results/native-window-*-state.json
-                  if-no-files-found: warn
-    gnome:
-        needs: build
         runs-on: ubuntu-24.04
         timeout-minutes: 20
         strategy:
@@ -154,11 +88,12 @@ jobs:
             - uses: actions/download-artifact@v4
               with:
                   name: Diagnostic-Hub-linux-x64
+                  run-id: 52899183506
+                  github-token: ${{ github.token }}
                   path: release
             - run: npm ci --ignore-scripts
             - name: Verify the actual targeted shell and run native qualification
               run: |
-                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
                   (cd release && sha256sum -c Diagnostic-Hub-linux-x64.AppImage.sha256)
                   test "$(gnome-shell --version | sed -E 's/.* ([0-9]+)\..*/\1/')" = '${{ matrix.shell }}'
                   bash tests/gnome-ssh-server.sh
@@ -169,6 +104,7 @@ jobs:
                   python3 -B -c 'import os; s = os.statvfs("/dev/shm"); assert s.f_blocks * s.f_frsize >= 1024 ** 3, "Private shared-memory budget is below 1 GiB"'
                   cp /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log validation/gnome/
                   chown -R hubengineer:hubengineer "$GITHUB_WORKSPACE"
+                  test "$(runuser -u hubengineer -- git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$CANDIDATE"
                   chmod +x release/Diagnostic-Hub-linux-x64.AppImage
                   export HUB_TEST_EXECUTABLE="$GITHUB_WORKSPACE/release/Diagnostic-Hub-linux-x64.AppImage"
                   export HUB_TEST_LINUX_CONNECTION="$(cat /tmp/hub-gnome-connection-path)"
