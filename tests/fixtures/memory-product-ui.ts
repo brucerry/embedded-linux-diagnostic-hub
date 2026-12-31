@@ -41,18 +41,29 @@ export async function setProductCommand(page: Page, command: string, resetDraft 
     await setup(page, 'Review');
 }
 export async function runProductOnce(page: Page) {
+    // The previous run's "Flow finished" can still be visible while the next
+    // click queues its first write. Wait for *this* write before accepting idle.
+    const writes = await page.evaluate(() => window.memoryProduct.serial.snapshot().writes);
     await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
-    await expect(flowOf(page).locator('.automation-state')).toContainText('Flow finished', {
-        timeout: 255000,
-    });
     await page.waitForFunction(
-        () => {
+        (prior) => {
             const state = window.memoryProduct.runnerState();
-            return !state.busy && !state.cleanupPending;
+            return (
+                window.memoryProduct.serial.snapshot().writes > prior &&
+                !state.busy &&
+                !state.cleanupPending
+            );
         },
-        undefined,
-        { timeout: 10000 },
+        writes,
+        { timeout: 255000, polling: 100 },
     );
+    assert.equal(
+        await page.evaluate(() => window.memoryProduct.serial.snapshot().writes),
+        writes + 1,
+    );
+    await expect(flowOf(page).locator('.automation-state')).toContainText('Flow finished', {
+        timeout: 10000,
+    });
     assert.equal((await page.evaluate(() => window.memoryProduct.runnerState())).busy, false);
 }
 export async function disconnectProductSerial(page: Page) {

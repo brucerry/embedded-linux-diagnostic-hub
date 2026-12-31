@@ -105,14 +105,14 @@ bash ./download-run.sh --version v0.6.0 --install-format AppImage --install-dire
 
 Start the installed app from its menu entry or run
 `"$HOME/DiagnosticHub-AppImage/launch-diagnostic-hub"`. The launcher uses a private extraction
-directory and keeps settings and reports in the dedicated profile outside the installation. Managed
-launch and maintenance share a per-installation lock and require the Linux `flock` utility. Repeat
-the command with `--operation repair`, `--operation update`, `--operation resume`, or
-`--operation uninstall-current` as needed. For removal, match the installed menu choice with
-`--menu` or `--no-menu`. When a repair or update retains an earlier AppImage, later maintenance
-requires any owned menu shortcut to stay selected and unchanged. Removal deletes the current
-AppImage and its selected shortcut and keeps any earlier AppImages and journals in the removal
-records.
+directory and removes it on normal exit. Settings and reports stay in the dedicated profile outside
+the installation. Managed launch and maintenance share a per-installation lock and require the Linux
+`flock` utility. Repeat the command with `--operation repair`, `--operation update`,
+`--operation resume`, or `--operation uninstall-current` as needed. For removal, match the installed
+menu choice with `--menu` or `--no-menu`. When a repair or update retains an earlier AppImage, later
+maintenance requires any owned menu shortcut to stay selected and unchanged. Removal deletes the
+current AppImage and its selected shortcut and keeps any earlier AppImages and journals in the
+removal records.
 
 If a managed AppImage removal is interrupted, find the source directory the helper printed. Set
 `envelope` to its `prepared-envelope` subdirectory and repeat the reviewed installation directory

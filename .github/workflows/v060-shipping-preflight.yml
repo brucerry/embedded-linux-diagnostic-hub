@@ -437,3 +437,7 @@ jobs:
             github.run_attempt == 1 && (startsWith(github.ref_name, 'ci/v060-integrated-product-')
             || startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
             startsWith(github.ref_name, 'ci/v060-integrated-mac-'))
+    managed-linux:
+        if: startsWith(github.ref_name, 'ci/v060-integrated-linuxtrial-')
+        needs: stage-linux
+        uses: ./.github/workflows/qualify-linux-installer.yml

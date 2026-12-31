@@ -729,7 +729,11 @@ def launch_and_close(home, source, installed, evidence, *, require_fresh):
             display.close_window(int(window['window'], 16))
             require(live.wait(timeout=30) == 0, 'Ordinary X11 close did not retire the launcher cleanly')
             require(wait_for_group_exit(live.pid), 'A member of the launch process group remained')
-            evidence['normalClose'] = {'exitCode': live.returncode, 'launchGroupGone': True}
+            scratch = Path(window['main']['exe']).parent.parent
+            require(re.fullmatch(r'/tmp/dh-ai\.[A-Za-z0-9]{8}', str(scratch)) and
+                    not os.path.lexists(scratch), 'Managed AppImage retained its private extraction')
+            evidence['normalClose'] = {'exitCode': live.returncode, 'launchGroupGone': True,
+                                       'privateExtractionRemoved': True}
             evidence['activityReleased'] = retired = flock_probe(home, root)
             require(retired['probeExitCode'] == 0 and
                     (held['dev'], held['ino']) == (retired['dev'], retired['ino']),

@@ -3,7 +3,7 @@ import { canonicalRecord, reviewSubject, verifyReleaseReview } from './release-r
 import { memoryMetrics, validateMemoryPolicy } from './memory-assessment.mjs';
 import { digest } from './shipping-assessment.mjs';
 import { count } from './shipping-operations.mjs';
-import { canonicalInput, replayShipping, maxTimeline } from './shipping-proof.mjs';
+import { canonicalInput, replayShipping, maxTimeline, archiveFor } from './shipping-proof.mjs';
 import { shippingScope, shippingKinds, shippingProfile } from './shipping-workload.mjs';
 
 export const pairNumbers = Array.from({ length: 10 }, (_, i) => i + 1);
@@ -17,12 +17,39 @@ export function hostedTitle(kind, mode, pair) {
         ? 'Calibrate ' + kind + ' ' + mode + ' pair ' + pair
         : 'Enforce ' + kind + ' ' + mode;
 }
+export function macInventory(kind, assets) {
+    if (!kind.startsWith('darwin-')) return [];
+    const zip = archiveFor(kind);
+    const list = [zip, zip + '.sha256', 'macos-build-info-' + kind.slice(7) + '.json'].map(
+        (name) => {
+            const matches = assets.filter((a) => a.name === name);
+            assert.equal(matches.length, 1);
+            const [a] = matches;
+            const { releaseId, assetId, bytes, sha256 } = a;
+            assert.match(releaseId, /^[1-9]\d+$/);
+            assert.match(assetId, /^[1-9]\d+$/);
+            count(bytes, 1);
+            assert.match(sha256, /^[0-9a-f]{64}$/);
+            assert.deepEqual(a, { releaseId, assetId, name, bytes, sha256 });
+            return { releaseId, assetId, name, bytes, sha256 };
+        },
+    );
+    assert.equal(new Set(list.map((a) => a.assetId)).size, 3);
+    assert.equal(new Set(list.map((a) => a.releaseId)).size, 1);
+    return list;
+}
 export function unitSelection(input) {
     const { version, sourceCommit, sourceTree, runId, runAttempt, kind, mode, artifacts } = input;
     assert.ok(shippingKinds.includes(kind) && ['normal', 'forced'].includes(mode));
     assert.equal(version, '0.6.0');
     assert.match(runId, /^[1-9]\d+$/);
     assert.equal(runAttempt, '1');
+    const draft = macInventory(kind, input.draft);
+    for (const { name, bytes, sha256 } of draft)
+        assert.deepEqual(
+            artifacts.find((row) => row.name === name),
+            { name, bytes, sha256 },
+        );
     return {
         version,
         sourceCommit,
@@ -31,6 +58,7 @@ export function unitSelection(input) {
         runAttempt,
         kind,
         mode,
+        draft,
         artifacts: [...artifacts]
             .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
             .map(({ name, bytes, sha256 }) => ({ name, bytes, sha256 })),
@@ -113,6 +141,7 @@ export function expectedHost(job, selection, pair) {
         jobKey: pair ? 'calibrate' : 'enforce',
         sourceCommit,
         runner: job.runner,
+        draft: selection.draft,
         kind,
         mode,
         purpose: pair ? 'calibration' : 'enforcement',

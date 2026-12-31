@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { ownExtraction } from './shipping-appimage.mts';
 import { build } from 'esbuild';
 import { verifyLinuxAppImageRuntimeSync } from '../../scripts/lib/linux-appimage-runtime.mjs';
 import { createHash } from 'node:crypto';
@@ -179,6 +180,9 @@ async function launchNative(input: HostInput, profile: string, archive: Record<s
             assert.ok(/^NoNewPrivs:\s+1$/m.test(status) && /^Seccomp:\s+2$/m.test(status));
         }
         assert.ok(child.pid);
+        const retireExtraction = extraction
+            ? await ownExtraction(extraction, runtime.appDir!)
+            : undefined;
         const monitor = await monitorPids(
             [...new Set([child.pid, runtime.pid])],
             input.read,
@@ -206,19 +210,9 @@ async function launchNative(input: HostInput, profile: string, archive: Record<s
                 await expect.poll(() => child.exitCode, { timeout: 18000 }).toBe(0);
                 assert.equal(child.signalCode, null);
                 const processes = await monitor.join();
-                // Keep Chromium's private TMPDIR in the profile custody root. The
-                // runtime extraction must have retired before general profile cleanup.
-                if (extraction) {
-                    assert.ok(runtime.appDir);
-                    await assert.rejects(fs.lstat(runtime.appDir), { code: 'ENOENT' });
-                    assert.ok(
-                        (await fs.readdir(extraction)).every(
-                            (n) => !n.startsWith('appimage_extracted_'),
-                        ),
-                    );
-                }
+                const retired = await retireExtraction?.();
                 assert.deepEqual(await fs.readdir(sink), []);
-                return { processes, exit: [child.exitCode, child.signalCode] };
+                return { processes, exit: [child.exitCode, child.signalCode], extraction: retired };
             },
         };
     } catch (error) {

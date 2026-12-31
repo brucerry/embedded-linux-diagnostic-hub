@@ -71,6 +71,7 @@ assert.deepEqual(hosted, {
     jobKey: process.env.GITHUB_JOB,
     sourceCommit: commit,
     runner: process.env.RUNNER_NAME,
+    draft: hosted.draft,
     kind,
     mode,
     purpose,
