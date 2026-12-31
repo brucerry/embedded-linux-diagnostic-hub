@@ -1,0 +1,57 @@
+name: Diagnostic Hub v0.6.0 Web build and retirement rehearsal
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-zip-*
+permissions:
+    contents: read
+    actions: read
+jobs:
+    build:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 20
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Install the pinned tooling
+              shell: bash
+              run: npm ci --ignore-scripts --no-audit --no-fund
+            - name: Produce the stock Web ZIP from the full committed tree
+              shell: bash
+              run: node scripts/ci/ship-web.mjs build
+            - name: Install the three shipping browser engines
+              shell: bash
+              run: npx --no-install playwright install --with-deps chromium firefox webkit
+            - name: Select the stock Web ZIP from the current hosted job
+              shell: bash
+              run: node scripts/ci/ship-web.mjs select
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Require final ZIP startup and wait-only namespace retirement
+              shell: bash
+              run: bash scripts/ci/ship-web-startup.sh
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: shipping-web-build
+                  path: |-
+                      validation/stock-web/*.json
+                      validation/stock-web/*.zip
+                      validation/stock-web/*.sha256
+                  if-no-files-found: error
+                  retention-days: 14
+            - name: Rebuild and compare the offline ZIP against the publication inventory
+              shell: bash
+              run: npm run package:web
+              env:
+                  HUB_OWNED_WEB_BUILD: '1'
