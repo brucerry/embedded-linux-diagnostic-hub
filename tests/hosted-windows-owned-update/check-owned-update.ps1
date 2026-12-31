@@ -120,7 +120,12 @@ function Read-Installed([string]$Tree,[object]$Package,[string]$PayloadFile) {
        -not $seen.ContainsKey('Uninstall Diagnostic Hub.exe') -or
        $seen['resources/app.asar'].sha256 -cne $Package.asarSHA256 -or
        $seen['Diagnostic Hub.exe'].sha256 -cne $Package.exeSHA256){throw 'Installed app identities changed.'}
-    return @{id=$meta.installationId; tx=$owner.transactionId; digest=$digest}
+    return @{
+        id=$meta.installationId; tx=$owner.transactionId; digest=$digest
+        version=$installed.version; sourceCommit=$installed.sourceCommit
+        exeSHA256=$seen['Diagnostic Hub.exe'].sha256; asarSHA256=$seen['resources/app.asar'].sha256
+        payloadSHA256=$seen['diagnostic-hub-setup-payload.json'].sha256; installedMembers=$seen.Count
+    }
 }
 function Require-Quiescent {
     if(@(Get-CimInstance Win32_Process -Filter "Name='Diagnostic Hub.exe'" -ErrorAction Stop).Count -ne 0){
@@ -168,6 +173,11 @@ if($next.id -cne $initial.id -or $next.tx -ceq $initial.tx -or $j.phase -cne 'ca
    $j.transactionId -cne $next.tx -or $j.installationId -cne $next.id -or
    $j.oldDigest -cne $initial.digest -or $j.candidateDigest -cne $next.digest -or
    $j.candidateVersion -cne '0.6.0' -or (Test-Path -LiteralPath $ackPath)){throw 'Update pending state was not verified.'}
+$pending=@{
+    journalSHA256=Get-Digest $journalPath 131072; phase=$j.phase; transactionId=$j.transactionId
+    installationId=$j.installationId; oldDigest=$j.oldDigest; candidateDigest=$j.candidateDigest
+    candidateVersion=$j.candidateVersion; candidateActivatedAt=$j.candidateActivatedAt
+}
 $prior=Read-Installed (Join-Path $work ('previous-'+$next.tx)) $pair.baseline $oldPayload
 if($prior.id -cne $initial.id -or $prior.tx -cne $initial.tx -or $prior.digest -cne $initial.digest -or
    (Get-Digest $marker 128) -cne $markerSHA){throw 'Old app or shared profile did not remain intact.'}
@@ -199,11 +209,12 @@ $outcomeGuard={
         throw 'Final installed identity disagrees with selected outcome.'
     }
 }
+$live=$null
 if($OutcomeMode -ceq 'confirm'){
     $expected=@{root=$install;exe=(Join-Path $install 'Diagnostic Hub.exe');profile=$profile;
         id=$next.id;tx=$next.tx;digest=$next.digest;activatedMs=$j.candidateActivatedAt}
     $confirmGuard={& $outcomeGuard $next $pair.successor $newPayload}
-    Invoke-HubConfirmOwnedUpdate -Expected $expected -Package $pair.successor -Installer $newSetup -AckPath $ackPath -RetainedPath $retained -RequireStandardProcess $tokenCheck -RequirePreservedStage $pendingGuard -RequireCommittedOutcome $confirmGuard
+    $live=Invoke-HubConfirmOwnedUpdate -Expected $expected -Package $pair.successor -Installer $newSetup -AckPath $ackPath -RetainedPath $retained -RequireStandardProcess $tokenCheck -RequirePreservedStage $pendingGuard -RequireCommittedOutcome $confirmGuard
 }else{
     $rollbackGuard={
         param($action,$point)
@@ -216,4 +227,13 @@ if($OutcomeMode -ceq 'confirm'){
     Invoke-HubOwnedWizard -Action rollback -Installer $newSetup -InstallRoot $install -SetupHash $pair.successor.setupSHA256 -RequireStandardProcess $tokenCheck -RequireOperationState $rollbackGuard
 }
 Require-Quiescent
+$final=if($OutcomeMode -ceq 'confirm'){Read-Installed $install $pair.successor $newPayload}
+    else{Read-Installed $install $pair.baseline $oldPayload}
+$case=@{
+    schemaVersion=1; mode=$OutcomeMode; protectedPairSHA256=Get-Digest $pairFile 4096
+    baseline=$initial; pending=$pending; candidate=$next; predecessor=$prior; final=$final
+    profileCanaryBeforeSHA256=$markerSHA; profileCanaryAfterSHA256=Get-Digest $marker 128
+    liveSuccessor=$live
+}
+Write-Output ('HUB_WINDOWS_UPDATE_RECORD '+(ConvertTo-Json $case -Compress -Depth 7))
 Write-Output ('HUB_WINDOWS_UPDATE_OUTCOME mode='+$OutcomeMode+'; exact-app=true; profile-preserved=true')

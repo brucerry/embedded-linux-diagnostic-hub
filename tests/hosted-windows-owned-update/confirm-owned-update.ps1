@@ -74,6 +74,14 @@ function Invoke-HubConfirmOwnedUpdate {
             $stderr.Result -cne 'empty'){throw 'Successor stream evidence failed.'}
         & $RequireCommittedOutcome
         Write-Information 'HUB_OWNED_CONFIRM phase=committed-and-closed'
+        return @{
+            pid=$observed.pid; processCreationMs=$observed.creationMs; productVersion=$observed.productVersion
+            visible=$observed.visible; standardUser=$observed.standard
+            installationId=$ack.installationId; transactionId=$ack.transactionId
+            manifestSHA256=$ack.manifestSHA256; acknowledgementSource=$ack.source
+            exitCode=$app.ExitCode; remainingApplicationProcesses=$helpers.Count
+        }
+
     }finally{
         if(-not $app.HasExited){$app.Kill($true); if(-not $app.WaitForExit(5000)){throw 'Owned successor did not retire.'}}
         $app.Dispose()

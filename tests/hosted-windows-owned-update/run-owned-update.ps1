@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 if(-not $IsWindows -or -not [Environment]::UserInteractive -or $env:GITHUB_ACTIONS -cne 'true' -or
    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64' -or
    $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-distinct-update-f133128' -or
+   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-distinct-update-readback' -or
    $env:GITHUB_RUN_ATTEMPT -cne '1' -or $OutcomeMode -cne 'confirm'){
     throw 'Require the isolated hosted Windows native-update push.'
 }
@@ -35,6 +35,7 @@ $owned = $null
 $root = $null
 $rootCreated = $false
 $passed = $false
+$updateRecord=$null
 $stage = 'account-create'
 try {
     $account = New-LocalUser -Name $accountName -Password $password -Description 'Disposable Hub standard-user installer test' -AccountExpires ((Get-Date).AddMinutes(24))
@@ -107,6 +108,37 @@ try {
         @($out.Result -split '\r?\n' | Where-Object {$_ -ceq $witness}).Count -ne 1){
         throw 'Exact native outcome receipt missing.'
     }
+    $stage='read-back-native-case'
+    $prefix='HUB_WINDOWS_UPDATE_RECORD '
+    $records=@($out.Result -split '\r?\n' | Where-Object {$_.StartsWith($prefix,[StringComparison]::Ordinal)})
+    if($records.Count -ne 1 -or $records[0].Length -gt 10000){throw 'Bounded native update record missing.'}
+    $updateRecord=$records[0].Substring($prefix.Length) | ConvertFrom-Json -AsHashtable
+    if($updateRecord.schemaVersion -ne 1 -or $updateRecord.mode -cne $OutcomeMode -or
+       $updateRecord.protectedPairSHA256 -cne $pairHash -or
+       $updateRecord.pending.phase -cne 'candidate-active' -or
+       $updateRecord.pending.journalSHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+       $updateRecord.profileCanaryBeforeSHA256 -cnotmatch '^[a-f0-9]{64}$' -or
+       $updateRecord.profileCanaryBeforeSHA256 -cne $updateRecord.profileCanaryAfterSHA256){
+        throw 'Native update record disagrees with authenticated controller facts.'
+    }
+    foreach($slot in @('baseline','predecessor','candidate','final')){
+        $read=$updateRecord[$slot]
+        $expected=if($slot -cin @('baseline','predecessor')){$pair.baseline}else{$pair.successor}
+        if($read.version -cne $expected.version -or $read.sourceCommit -cne $expected.commit -or
+           $read.exeSHA256 -cne $expected.exeSHA256 -or $read.asarSHA256 -cne $expected.asarSHA256 -or
+           $read.payloadSHA256 -cne $expected.payloadSHA256 -or $read.installedMembers -ne ($expected.payloadMembers+2) -or
+           $read.digest -cnotmatch '^[a-f0-9]{64}$' -or $read.id -cne $updateRecord.baseline.id){
+            throw 'Read-back installation differs from the selected baseline or candidate.'
+        }
+    }
+    $live=$updateRecord.liveSuccessor
+    if($updateRecord.pending.oldDigest -cne $updateRecord.predecessor.digest -or
+       $updateRecord.pending.candidateDigest -cne $updateRecord.final.digest -or
+       $live.manifestSHA256 -cne $updateRecord.final.digest -or $live.transactionId -cne $updateRecord.final.tx -or
+       $live.installationId -cne $updateRecord.final.id -or $live.visible -ne $true -or $live.standardUser -ne $true -or
+       $live.exitCode -ne 0 -or $live.remainingApplicationProcesses -ne 0){
+        throw 'The live successor, native closure, and final installed state disagree.'
+    }
     $passed=$true
 } catch {
     $inner = $_.Exception
@@ -133,6 +165,21 @@ try {
     }
 }
 if(-not $passed){throw 'No verified native update outcome.'}
+$destination=Join-Path $env:RUNNER_TEMP 'hub-windows-update-readback'
+[void](New-Item -Type Directory -Path $destination -ErrorAction Stop)
+$utf8=[Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText((Join-Path $destination 'protected-pair.json'),$measured[0],$utf8)
+$report=[ordered]@{
+    kind='windows-nsis-distinct-version-native-readback'; case='distinct-version-update'
+    sourceCommit=$pair.successor.commit; sourceTree=$env:HUB_WINDOWS_SETUP_TREE
+    runId=$env:GITHUB_RUN_ID; runAttempt=$env:GITHUB_RUN_ATTEMPT; observerCommit=$env:GITHUB_SHA
+    stagedBuildRun=$env:HUB_WINDOWS_BUILD_RUN; stagedCarrier=$env:HUB_WINDOWS_ARTIFACT
+    stagedSetupSHA256=$pair.successor.setupSHA256
+    childExitCode=0; disposableAccountRemoved=$true; status='observed'; releaseAcceptance=$false
+    measurements=$updateRecord
+}
+[IO.File]::WriteAllText((Join-Path $destination 'native-update.json'),(($report | ConvertTo-Json -Depth 10)+"`n"),$utf8)
+
 Write-Output ('::notice title=Owned Windows native update outcome::'+(@{
     source=$pair.successor.commit; baselineSource=$pair.baseline.commit;
     baselineSetup=$pair.baseline.setupSHA256; successorSetup=$pair.successor.setupSHA256;

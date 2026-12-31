@@ -1,16 +1,16 @@
 # Diagnostic only. Builds a private historical predecessor and never rebuilds the frozen successor.
-name: Windows v0.6.0 frozen f133128 Setup distinct-version confirmation diagnostic
+name: Read back distinct-version update on the frozen Windows Setup
 'on':
   push:
     branches:
-    - ci/v060-windows-distinct-update-f133128
+    - ci/v060-windows-distinct-update-readback
 permissions:
   contents: read
   actions: read
 jobs:
   paired:
     if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private ==
-      false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-distinct-update-f133128' && github.run_attempt
+      false && github.event.before == '0000000000000000000000000000000000000000' && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-distinct-update-readback' && github.run_attempt
       == 1 }}
     runs-on: windows-latest
     timeout-minutes: 48
@@ -32,7 +32,7 @@ jobs:
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-distinct-update-f133128' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+        if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-distinct-update-readback' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
         if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
         if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -73,11 +73,11 @@ jobs:
         set -euo pipefail
         test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-        test "$(git rev-parse HEAD^)" = 03fb2b5a31c6b340f86b2940afb07f230de50adc
-        test "$(git rev-parse 'HEAD^1^{tree}')" = e074b2fe11c30540e302b23ae2bc11e9372aaefe
+        test "$(git rev-parse HEAD^)" = 187d14c2bc36f397b6252b45c0cb57529c690197
+        test "$(git rev-parse 'HEAD^1^{tree}')" = 74097a98162fd29c7ef21432775d295e6bf5dede
         test "$(git -C ../candidate rev-parse HEAD)" = "$HUB_WINDOWS_SETUP_COMMIT"
         test "$(git -C ../candidate rev-parse 'HEAD^{tree}')" = "$HUB_WINDOWS_SETUP_TREE"
-        diff -u <(printf '%s\n' .github/workflows/v060-windows-update-confirm.yml tests/hosted-windows-owned-update/check-owned-update.ps1 tests/hosted-windows-owned-update/measure-update-pair.mjs tests/hosted-windows-owned-update/measure-update-pair.test.mjs tests/hosted-windows-owned-update/run-owned-update.ps1 | sort) <(git diff --name-only HEAD^ HEAD | sort)
+        diff -u <(printf '%s\n' .github/workflows/v060-windows-update-confirm.yml tests/hosted-windows-owned-update/check-owned-update.ps1 tests/hosted-windows-owned-update/confirm-owned-update.ps1 tests/hosted-windows-owned-update/run-owned-update.ps1 | sort) <(git diff --name-only HEAD^ HEAD | sort)
         while IFS= read -r item; do
           test "$(git hash-object --no-filters -- "$item")" = "$(git rev-parse "HEAD:$item")"
         done < <(git diff --name-only HEAD^ HEAD)
@@ -368,3 +368,9 @@ jobs:
         & ../controller/tests/hosted-windows-owned-update/run-owned-update.ps1 -Workspace $env:GITHUB_WORKSPACE -OutcomeMode confirm
 
         '
+    - uses: actions/upload-artifact@v4
+      with:
+        name: f133128-windows-native-distinct-update-readback
+        path: ${{ runner.temp }}/hub-windows-update-readback/
+        if-no-files-found: error
+        retention-days: 30
