@@ -39,6 +39,11 @@ import {
     inspectLinuxFolderInstaller,
     LINUX_FOLDER_CASES,
 } from '../lib/linux-folder-installer-lifecycle.mjs';
+import { readBoundedReceiptBytes } from '../lib/bounded-receipt-json.mjs';
+import {
+    linuxFolderUpdateEvidenceReference,
+    readLinuxFolderUpdateEvidence,
+} from '../lib/linux-folder-update-evidence.mjs';
 import { _electron, expect } from '@playwright/test';
 import { linuxProcIdentity } from '../../electron/linux-native-backend.ts';
 import { checkedLinuxSetupReadiness } from '../../electron/linux-setup-readiness.ts';
@@ -184,6 +189,7 @@ async function mainCase(
         | 'offline-launch'
         | 'busy-refusal'
         | 'repair'
+        | 'update-distinct-version'
         | 'interrupted-recovery'
         | 'profile-report-preservation'
         | 'owned-integrations'
@@ -233,6 +239,124 @@ async function installedProcessIdentity(pid: number | undefined, uid: number, in
     assert.ok(!['Z', 'X', 'x'].includes(second.state));
     assert.equal(second.startTicks, first.startTicks);
     return { pid: pid!, uid, startTicks: first.startTicks, ownedExecutable: true };
+}
+
+async function requireOfflineNetwork() {
+    const devices = (await readFile('/proc/net/dev', 'utf8'))
+        .split('\n')
+        .slice(2)
+        .filter((line) => line.includes(':'))
+        .map((line) => line.split(':')[0].trim());
+    assert.deepEqual(devices, ['lo']);
+    return devices;
+}
+
+async function launchInstalledFolder(home: string, installed: string) {
+    const launcher = path.join(installed, 'app/AppRun');
+    assert.equal(await realpath(launcher), launcher);
+    const desktop = await _electron.launch({
+        executablePath: launcher,
+        chromiumSandbox: true,
+        args: [],
+        env: {
+            PATH: '/usr/bin:/bin',
+            LANG: 'C.UTF-8',
+            HOME: home,
+            XDG_CONFIG_HOME: path.join(home, 'config'),
+            XDG_DATA_HOME: path.join(home, 'data'),
+            DISPLAY: process.env.DISPLAY!,
+            ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
+        },
+        timeout: 45000,
+    });
+    const closed = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
+        (resolve) =>
+            desktop.process().once('close', (exitCode, signal) => resolve({ exitCode, signal })),
+    );
+    return { desktop, closed };
+}
+
+async function observeInstalledFolder(
+    desktop: Awaited<ReturnType<typeof launchInstalledFolder>>['desktop'],
+    options: {
+        installed: string;
+        envelope: string;
+        version: string;
+        installationId: string;
+        transactionId: string;
+        manifestSHA256: string;
+        profile: string;
+        uid: number;
+    },
+) {
+    const page = await desktop.firstWindow({ timeout: 30000 });
+    await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
+        timeout: 30000,
+    });
+    await expect(page.getByText('NOT CONNECTED', { exact: true })).toBeVisible();
+    assert.equal(page.url(), 'app://bundle/index.html');
+    const info = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
+    assert.equal(info.currentVersion, options.version);
+    assert.equal(info.installation?.id, options.installationId);
+    assert.equal(info.installation?.profilePath, options.profile);
+    const readiness = checkedLinuxSetupReadiness(info.installation?.linuxSetupReadiness);
+    assert.equal(readiness.installationId, options.installationId);
+    assert.equal(readiness.transactionId, options.transactionId);
+    assert.equal(readiness.manifestSHA256, options.manifestSHA256);
+    assert.equal(readiness.process.pid, desktop.process().pid);
+    assert.equal(readiness.finalizationAuthority, false);
+    assert.equal(readiness.window.visible, true);
+    const application = await installedProcessIdentity(
+        desktop.process().pid,
+        options.uid,
+        options.installed,
+    );
+    const runtime = await desktop.evaluate(({ app, BrowserWindow }) => ({
+        packaged: app.isPackaged,
+        version: app.getVersion(),
+        rendererPID: BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
+    }));
+    assert.equal(runtime.packaged, true);
+    assert.equal(runtime.version, options.version);
+    assert.ok(Number.isSafeInteger(runtime.rendererPID) && runtime.rendererPID > 0);
+    const sandbox = await readFile(`/proc/${runtime.rendererPID}/status`, 'utf8');
+    assert.match(sandbox, /^NoNewPrivs:\s+1$/m);
+    assert.match(sandbox, /^Seccomp:\s+2$/m);
+    const [installedExecutable, envelopeExecutable, installedAsar, envelopeAsar] =
+        await Promise.all([
+            artifactDigest(path.join(options.installed, 'app/diagnostic-hub')),
+            artifactDigest(path.join(options.envelope, 'app/diagnostic-hub')),
+            artifactDigest(path.join(options.installed, 'app/resources/app.asar')),
+            artifactDigest(path.join(options.envelope, 'app/resources/app.asar')),
+        ]);
+    assert.deepEqual(installedExecutable, envelopeExecutable);
+    assert.deepEqual(installedAsar, envelopeAsar);
+    return {
+        version: runtime.version,
+        packaged: runtime.packaged,
+        windowVisible: readiness.window.visible,
+        disconnected: true,
+        process: application,
+        rendererSandbox: { pid: runtime.rendererPID, noNewPrivs: 1, seccomp: 2 },
+        payload: { installedExecutable, envelopeExecutable, installedAsar, envelopeAsar },
+    };
+}
+
+function requireInstalledFolderRetirement(installed: string) {
+    const retired = spawnSync(
+        '/usr/bin/python3',
+        ['-I', '-B', path.resolve('scripts/ci/linux-post-close-inventory.py'), installed],
+        { timeout: 30000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+    );
+    if (retired.stdout) process.stdout.write(retired.stdout);
+    if (retired.stderr) process.stderr.write(retired.stderr);
+    assert.equal(
+        retired.status,
+        0,
+        'Installed processes or inaccessible inventory remained after close.',
+    );
+    assert.equal(retired.signal, null);
+    assert.match(retired.stdout, /^PACKAGED_POST_CLOSE_INVENTORY_CLEAR$/m);
 }
 
 /** One fresh disposable hosted fixture; never publishes or marks release acceptance. */
@@ -555,7 +679,7 @@ async function main() {
             assert.ok(
                 row.isDirectory() && row.uid === BigInt(uid) && (row.mode & 0o7777n) === 0o700n,
             );
-            return [String(row.dev), String(row.ino)];
+            return { device: String(row.dev), inode: String(row.ino) };
         };
         const originalRoot = await targetRoot(installed);
         const result = spawnSync(
@@ -587,12 +711,14 @@ async function main() {
                 return { path: file.path, bytes: file.bytes, sha256: file.sha256 };
             }),
         );
-        assert.deepEqual(await inspectInstalledCensus(installed, newManifest, uid), nextInventory);
-        const newOwner = JSON.parse(await readFile(path.join(installed, SETUP_OWNER), 'utf8'));
-        const newRecord = validateInstallationRecord(
-            JSON.parse(await readFile(path.join(installed, INSTALLATION_RECORD), 'utf8')),
-        );
-        const newJournal = JSON.parse(await readFile(activePath, 'utf8'));
+        const activeInventory = await inspectInstalledCensus(installed, newManifest, uid);
+        assert.deepEqual(activeInventory, nextInventory);
+        const newOwnerRaw = await readFile(path.join(installed, SETUP_OWNER));
+        const newRecordRaw = await readFile(path.join(installed, INSTALLATION_RECORD));
+        const newJournalRaw = await readFile(activePath);
+        const newOwner = JSON.parse(newOwnerRaw.toString('utf8'));
+        const newRecord = validateInstallationRecord(JSON.parse(newRecordRaw.toString('utf8')));
+        const newJournal = JSON.parse(newJournalRaw.toString('utf8'));
         assert.equal(newRecord.installationId, record.installationId);
         assert.equal(newRecord.manifestSHA256, digest(newManifestRaw).sha256);
         assert.equal(newOwner.root, installed);
@@ -623,9 +749,12 @@ async function main() {
         });
         const work = maintenancePaths(installed).work;
         const prior = path.join(work, 'previous-' + newOwner.transactionId);
-        assert.deepEqual(await targetRoot(prior), originalRoot);
-        assert.notDeepEqual(await targetRoot(installed), originalRoot);
-        assert.deepEqual(await inspectInstalledCensus(prior, manifest, uid), installedInventory);
+        const retainedRoot = await targetRoot(prior);
+        const activeRoot = await targetRoot(installed);
+        assert.deepEqual(retainedRoot, originalRoot);
+        assert.notDeepEqual(activeRoot, originalRoot);
+        const retainedInventory = await inspectInstalledCensus(prior, manifest, uid);
+        assert.deepEqual(retainedInventory, installedInventory);
         for (const [file, old] of [
             [SETUP_OWNER, rawOwner],
             [INSTALLATION_RECORD, rawRecord],
@@ -636,8 +765,37 @@ async function main() {
             await artifactDigest(path.join(work, 'completed-journal.json')),
             digest(rawJournal),
         );
-        assert.deepEqual(await artifactDigest(marker), profileBefore);
-        assert.deepEqual(await artifactDigest(other), unrelatedBefore);
+        const devices = await requireOfflineNetwork();
+        const { desktop, closed } = await launchInstalledFolder(home, installed);
+        let observed;
+        try {
+            observed = await observeInstalledFolder(desktop, {
+                installed,
+                envelope: next.outputRoot,
+                version: stockVersion,
+                installationId: newOwner.installationId,
+                transactionId: newOwner.transactionId,
+                manifestSHA256: newRecord.manifestSHA256,
+                profile,
+                uid,
+            });
+        } finally {
+            await desktop.close();
+        }
+        const close = await closed;
+        assert.deepEqual(close, { exitCode: 0, signal: null });
+        requireInstalledFolderRetirement(installed);
+        assert.deepEqual(await artifactDigest(activePath), digest(newJournalRaw));
+        const launch = {
+            networkInterfaces: devices,
+            ...observed,
+            ...close,
+            postCloseInventoryClear: true,
+        };
+        const profileAfter = await artifactDigest(marker);
+        const unrelatedAfter = await artifactDigest(other);
+        assert.deepEqual(profileAfter, profileBefore);
+        assert.deepEqual(unrelatedAfter, unrelatedBefore);
         assert.deepEqual(await artifactDigest(original), originalDigest);
         assert.deepEqual(await artifactDigest(choice), next.originalDigest);
         const build = await readFile(path.resolve('release-predecessor', 'synthetic-build.json'));
@@ -647,6 +805,72 @@ async function main() {
         assert.equal(provenance.sourceTree, sourceTree);
         assert.equal(provenance.version, version);
         assert.deepEqual(provenance.artifact, archiveInput);
+        const rawRecords = {
+            predecessorBuild: build,
+            priorDescriptor: rawDescriptor,
+            priorManifest: rawManifest,
+            priorOwner: rawOwner,
+            priorRecord: rawRecord,
+            priorJournal: rawJournal,
+            activeDescriptor: descriptor,
+            activeManifest: newManifestRaw,
+            activeOwner: newOwnerRaw,
+            activeRecord: newRecordRaw,
+            activeJournal: newJournalRaw,
+        };
+        const recordDirectory = path.join(
+            evidenceRoot,
+            'cases/linux-folder/update-distinct-version',
+        );
+        await mkdir(recordDirectory, { mode: 0o700 });
+        const references = [];
+        for (const [role, bytes] of Object.entries(rawRecords)) {
+            const reference = linuxFolderUpdateEvidenceReference(role, bytes);
+            await writeFile(path.join(evidenceRoot, reference.path), bytes, {
+                flag: 'wx',
+                mode: 0o600,
+            });
+            references.push([role, reference] as const);
+        }
+        const finalArchive = { name: asset, ...next.archive };
+        const selected = { ...expected, version: stockVersion, artifacts: [finalArchive] };
+        const observation = {
+            kind: LINUX_FOLDER_CASES['linux-folder:update-distinct-version'],
+            archiveInput: finalArchive,
+            lineage,
+            effect: {
+                exitCode: result.status,
+                signal: result.signal,
+                explicitConfirmation: true,
+                priorVersion: version,
+                priorArchive: archiveInput,
+                priorRoot: originalRoot,
+                retainedRoot,
+                activeRoot,
+                retainedInventory,
+                activeInventory,
+                profileBefore,
+                profileAfter,
+                unrelatedBefore,
+                unrelatedAfter,
+                activeMenu: menuAfter,
+                records: Object.fromEntries(references),
+                launch,
+            },
+        };
+        inspectLinuxFolderInstaller(
+            observation,
+            { id: 'linux-folder:update-distinct-version' },
+            selected,
+        );
+        await readLinuxFolderUpdateEvidence(
+            observation,
+            { evidence: references.map(([, reference]) => reference) },
+            selected,
+            (relative: string, maximum: number) =>
+                readBoundedReceiptBytes(path.join(evidenceRoot, relative), maximum),
+        );
+        await mainCase(evidenceRoot, selected, 'update-distinct-version', observation);
         await writeFile(
             path.join(evidenceRoot, 'linux-folder-distinct-version-diagnostic.json'),
             JSON.stringify({
@@ -680,7 +904,7 @@ async function main() {
                 signal: result.signal,
                 phase: newJournal.phase,
                 finalized: false,
-                applicationLaunched: false,
+                applicationLaunched: true,
                 publicV052UpgradeVerified: false,
             }) + '\n',
             { flag: 'wx', mode: 0o600 },
@@ -870,12 +1094,7 @@ async function main() {
         return;
     }
     // Real installed launch with only loopback in the runner-owned network namespace.
-    const devices = (await readFile('/proc/net/dev', 'utf8'))
-        .split('\n')
-        .slice(2)
-        .filter((line) => line.includes(':'))
-        .map((line) => line.split(':')[0].trim());
-    assert.deepEqual(devices, ['lo']);
+    const devices = await requireOfflineNetwork();
     const knownHosts = path.join(profile, 'known-hosts.json');
     await writeFile(
         knownHosts,
@@ -894,83 +1113,24 @@ async function main() {
         updateReport: await artifactDigest(updateReport),
     });
     const profileFilesBefore = await profileFiles();
-    const launcher = path.join(installed, 'app/AppRun');
-    assert.equal(await realpath(launcher), launcher);
     process.stdout.write('PACKAGED_OFFLINE_SANDBOX_LAUNCH_START\n');
-    const desktop = await _electron.launch({
-        executablePath: launcher,
-        chromiumSandbox: true,
-        args: [],
-        env: {
-            PATH: '/usr/bin:/bin',
-            LANG: 'C.UTF-8',
-            HOME: home,
-            XDG_CONFIG_HOME: path.join(home, 'config'),
-            XDG_DATA_HOME: path.join(home, 'data'),
-            DISPLAY: process.env.DISPLAY!,
-            ...(process.env.XAUTHORITY ? { XAUTHORITY: process.env.XAUTHORITY } : {}),
-        },
-        timeout: 45000,
-    });
-    const child = desktop.process();
-    const closed = new Promise<{ exitCode: number | null; signal: NodeJS.Signals | null }>(
-        (resolve) => child.once('close', (exitCode, signal) => resolve({ exitCode, signal })),
-    );
+    const { desktop, closed } = await launchInstalledFolder(home, installed);
     let busy: Record<string, unknown> | undefined;
     let offline: Record<string, unknown> | undefined;
     try {
         process.stdout.write('PACKAGED_OFFLINE_LAUNCHED_WAITING_WINDOW\n');
-        const page = await desktop.firstWindow({ timeout: 30_000 });
-        await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible({
-            timeout: 30000,
+        const observed = await observeInstalledFolder(desktop, {
+            installed,
+            envelope: outputRoot,
+            version,
+            installationId: owner.installationId,
+            transactionId: owner.transactionId,
+            manifestSHA256: record.manifestSHA256,
+            profile,
+            uid,
         });
-        await expect(page.getByText('NOT CONNECTED', { exact: true })).toBeVisible();
-        assert.equal(new URL(page.url()).protocol, 'app:');
-        const info = await page.evaluate(() => window.diagnosticHub!.readUpdateInfo!());
-        assert.equal(info.currentVersion, version);
-        assert.equal(info.installation?.id, owner.installationId);
-        assert.equal(info.installation?.profilePath, profile);
-        const readiness = checkedLinuxSetupReadiness(info.installation?.linuxSetupReadiness);
-        assert.equal(readiness.installationId, owner.installationId);
-        assert.equal(readiness.transactionId, owner.transactionId);
-        assert.equal(readiness.manifestSHA256, record.manifestSHA256);
-        assert.equal(readiness.process.pid, child.pid);
-        assert.equal(readiness.finalizationAuthority, false);
-        assert.equal(readiness.window.visible, true);
-        const applicationProcessBefore = await installedProcessIdentity(child.pid, uid, installed);
-        const runtime = await desktop.evaluate(({ app, BrowserWindow }) => ({
-            packaged: app.isPackaged,
-            version: app.getVersion(),
-            rendererPID: BrowserWindow.getAllWindows()[0].webContents.getOSProcessId(),
-        }));
-        assert.equal(runtime.packaged, true);
-        assert.equal(runtime.version, version);
-        assert.ok(Number.isSafeInteger(runtime.rendererPID) && runtime.rendererPID > 0);
-        const sandbox = await readFile(`/proc/${runtime.rendererPID}/status`, 'utf8');
-        assert.match(sandbox, /^NoNewPrivs:\s+1$/m);
-        assert.match(sandbox, /^Seccomp:\s+2$/m);
-        const installedExecutable = await artifactDigest(
-            path.join(installed, 'app/diagnostic-hub'),
-        );
-        const envelopeExecutable = await artifactDigest(
-            path.join(outputRoot, 'app/diagnostic-hub'),
-        );
-        assert.deepEqual(installedExecutable, envelopeExecutable);
-        offline = {
-            networkInterfaces: devices,
-            packaged: runtime.packaged,
-            version: runtime.version,
-            windowVisible: readiness.window.visible,
-            disconnected: true,
-            process: applicationProcessBefore,
-            rendererSandbox: { pid: runtime.rendererPID, noNewPrivs: 1, seccomp: 2 },
-            payload: {
-                installedExecutable,
-                envelopeExecutable,
-                installedAsar: installedPayload,
-                envelopeAsar: envelopePayload,
-            },
-        };
+        const applicationProcessBefore = observed.process;
+        offline = { networkInterfaces: devices, ...observed };
         // Actual separate setup must refuse a running installed application, before approval.
         process.stdout.write('PACKAGED_OFFLINE_BUSY_REFUSAL_START\n');
         const refusal = spawnSync(
@@ -992,7 +1152,11 @@ async function main() {
         const status = /^PACKAGED_BUSY_STATUS exit=(78) submitted=(0)$/m.exec(refusal.stdout);
         assert.ok(status, 'Missing actual busy-refusal PTY status.');
         assert.match(refusal.stdout, /^PACKAGED_BUSY_UNINSTALL_REFUSED_BEFORE_CONFIRMATION$/m);
-        const applicationProcessAfter = await installedProcessIdentity(child.pid, uid, installed);
+        const applicationProcessAfter = await installedProcessIdentity(
+            desktop.process().pid,
+            uid,
+            installed,
+        );
         assert.deepEqual(applicationProcessAfter, applicationProcessBefore);
         const protectedAfter = {
             owner: await artifactDigest(path.join(installed, SETUP_OWNER)),
@@ -1030,24 +1194,7 @@ async function main() {
     process.stdout.write('PACKAGED_OFFLINE_LAUNCH_BUSY_REFUSAL_OBSERVED\n');
     // Observe independent process retirement before the single ordinary uninstall.
     // The product still performs its own complete activity and ownership checks.
-    const retired = spawnSync(
-        '/usr/bin/python3',
-        ['-I', '-B', path.resolve('scripts/ci/linux-post-close-inventory.py'), installed],
-        {
-            timeout: 30_000,
-            encoding: 'utf8',
-            stdio: ['ignore', 'pipe', 'pipe'],
-        },
-    );
-    if (retired.stdout) process.stdout.write(retired.stdout);
-    if (retired.stderr) process.stderr.write(retired.stderr);
-    assert.equal(
-        retired.status,
-        0,
-        'Installed processes or inaccessible inventory remained after close.',
-    );
-    assert.equal(retired.signal, null);
-    assert.match(retired.stdout, /^PACKAGED_POST_CLOSE_INVENTORY_CLEAR$/m);
+    requireInstalledFolderRetirement(installed);
     assert.ok(offline);
     await mainCase(evidenceRoot, expected, 'offline-launch', {
         kind: LINUX_FOLDER_CASES['linux-folder:offline-launch'],

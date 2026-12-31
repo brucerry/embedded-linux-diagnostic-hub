@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
+import { closeSync, constants, readSync, writeSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { macAsset, macManifest, validateMacManifest } from './lib/macos-release.mjs';
@@ -12,13 +12,20 @@ import {
 } from './lib/macos-payload-identity.mjs';
 import { NATIVE_EFFECTS } from './lib/macos-native-contract.mjs';
 import {
+    createMacNativeEffects,
     LEGACY_V052_COMMIT,
     macNativeSourcePins,
     NATIVE_WORKSPACE,
 } from './lib/macos-native-adapter.mjs';
 import { digest, hashFile, installerCases, laneFiles } from './lib/staged-artifact-gate.mjs';
 import { readBoundedReceiptBytes } from './lib/bounded-receipt-json.mjs';
-import { produceMacOfflineLifecycle } from './lib/macos-offline-lifecycle.mjs';
+import {
+    MAC_OFFLINE_PROCESS_OBSERVATION,
+    produceMacOfflineLifecycle,
+    readMacOfflineProcessObservation,
+    readMacOfflineRecords,
+} from './lib/macos-offline-lifecycle.mjs';
+import { inspectInstallerCaseObservation } from './lib/installer-lifecycle-evidence.mjs';
 import { checkRetainedMacInstallerActions } from './lib/macos-installer-actions.mjs';
 import { finishMacNativeEntry, runMacNativeCLI } from '../tests/macos-installer-native-cli.mjs';
 
@@ -36,6 +43,95 @@ const prior = {
     },
 };
 
+function observeOfflineBoundary(effects) {
+    const readyValue = process.env.HUB_MAC_ANCHOR_READY_FD;
+    const armedValue = process.env.HUB_MAC_ANCHOR_ARMED_FD;
+    if (readyValue === undefined && armedValue === undefined) return effects;
+    delete process.env.HUB_MAC_ANCHOR_READY_FD;
+    delete process.env.HUB_MAC_ANCHOR_ARMED_FD;
+    const ready = Number(readyValue);
+    const armed = Number(armedValue);
+    assert.ok(Number.isSafeInteger(ready) && ready > 2);
+    assert.ok(Number.isSafeInteger(armed) && armed > 2 && armed !== ready);
+    const offlineCase = 'macos-bundle:offline-launch';
+    function exchange(message) {
+        const bytes = Buffer.from(message + '\n');
+        assert.ok(bytes.length < 1024);
+        assert.equal(writeSync(ready, bytes), bytes.length);
+        const response = Buffer.alloc(1);
+        assert.equal(readSync(armed, response), 1);
+        assert.equal(response[0], 65);
+    }
+    return {
+        ...effects,
+        async launchOwned(fixture, ...args) {
+            if (fixture.id === offlineCase)
+                exchange(
+                    JSON.stringify(path.join(fixture.target, 'Contents/MacOS/Diagnostic Hub')),
+                );
+            return effects.launchOwned(fixture, ...args);
+        },
+        async quitOwned(fixture, owner) {
+            const result = await effects.quitOwned(fixture, owner);
+            if (fixture.id === offlineCase) {
+                try {
+                    exchange('Q');
+                } finally {
+                    closeSync(ready);
+                    closeSync(armed);
+                }
+            }
+            return result;
+        },
+    };
+}
+
+async function verifyOfflineProcessReadback(output, expected) {
+    const read = async (relative, cap) => {
+        const file = path.join(output, relative);
+        assert.equal(await realpath(file), file);
+        return readBoundedReceiptBytes(file, cap);
+    };
+    const report = JSON.parse(await read('hosted-installer-observation.json', 128 * 1024));
+    assert.equal(report.status, 'verified');
+    assert.equal(report.releaseAcceptance, false);
+    assert.deepEqual(report.artifacts, expected.artifacts);
+    const [lifecycleEvidence, ...extra] = report.retained.filter(
+        (entry) => entry.path === 'cases/macos-bundle/offline-launch.json',
+    );
+    assert.ok(lifecycleEvidence && extra.length === 0);
+    const caseBytes = await read(lifecycleEvidence.path, 128 * 1024);
+    assert.equal(caseBytes.length, lifecycleEvidence.bytes);
+    assert.equal(digest(caseBytes), lifecycleEvidence.sha256);
+    const value = JSON.parse(caseBytes);
+    assert.ok(caseBytes.equals(Buffer.from(JSON.stringify(value) + '\n')));
+    const processBytes = await read(MAC_OFFLINE_PROCESS_OBSERVATION, 128 * 1024);
+    const processRef = {
+        path: MAC_OFFLINE_PROCESS_OBSERVATION,
+        bytes: processBytes.length,
+        sha256: digest(processBytes),
+    };
+    const item = {
+        id: 'macos-bundle:offline-launch',
+        lifecycleEvidence,
+        evidence: [...report.retained, processRef],
+    };
+    inspectInstallerCaseObservation(value, item, expected);
+    await readMacOfflineRecords(value.observation, read);
+    const result = await readMacOfflineProcessObservation(value, item, expected, read);
+    await writeFile(
+        path.join(output, 'evidence/offline-process-readback.json'),
+        JSON.stringify({
+            kind: 'macos-offline-process-readback',
+            ...expected,
+            lifecycleEvidence,
+            processObservation: processRef,
+            ...result,
+        }) + '\n',
+        { flag: 'wx', mode: 0o600 },
+    );
+}
+
 async function main() {
     const {
         GITHUB_ACTIONS,
@@ -47,7 +143,8 @@ async function main() {
         GITHUB_WORKSPACE,
         RUNNER_ENVIRONMENT,
     } = process.env;
-    assert.equal(process.argv.length, 2);
+    const verify = process.argv[2] === '--verify-offline-process-observation';
+    assert.equal(process.argv.length, verify ? 3 : 2);
     assert.equal(GITHUB_ACTIONS, 'true');
     assert.equal(GITHUB_REPOSITORY, repository);
     assert.equal(RUNNER_ENVIRONMENT, 'github-hosted');
@@ -69,8 +166,6 @@ async function main() {
     assert.equal(version, '0.6.0');
     const arch = process.arch,
         lane = 'darwin-' + arch;
-    const taskRoot = await realpath(path.dirname(sourceRoot));
-    const work = await mkdtemp(path.join(taskRoot, 'hub-mac-installer-inputs-'));
     const assetName = macAsset(arch),
         manifestName = macManifest(arch);
     const released = path.join(sourceRoot, 'release');
@@ -88,6 +183,20 @@ async function main() {
             await readFile(path.join(released, name + '.sha256'), 'utf8'),
             `${selected(name).sha256}  ${name}\n`,
         );
+    if (verify) {
+        await verifyOfflineProcessReadback(path.join(sourceRoot, 'validation/macos-installer'), {
+            version,
+            sourceCommit,
+            sourceTree,
+            lane,
+            artifacts,
+            runId: GITHUB_RUN_ID,
+            runAttempt: GITHUB_RUN_ATTEMPT,
+        });
+        return;
+    }
+    const taskRoot = await realpath(path.dirname(sourceRoot));
+    const work = await mkdtemp(path.join(taskRoot, 'hub-mac-installer-inputs-'));
 
     const download = (name, limit) => {
         const output = path.join(work, name);
@@ -230,6 +339,8 @@ async function main() {
         ...Object.entries(options).flatMap(([key, value]) => ['--' + key, value]),
     ];
     const result = await runMacNativeCLI(argv, {
+        createEffects: async (...args) =>
+            observeOfflineBoundary(await createMacNativeEffects(...args)),
         windowMs,
         exactHelper: true,
         hostedDiagnostics: true,

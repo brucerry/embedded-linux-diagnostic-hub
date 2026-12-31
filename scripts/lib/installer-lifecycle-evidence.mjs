@@ -12,6 +12,8 @@ import {
 import {
     inspectMacOfflineDirectChild,
     inspectMacOfflinePayload,
+    MAC_OFFLINE_PROCESS_OBSERVATION,
+    readMacOfflineProcessObservation,
     readMacOfflineRecords,
 } from './macos-offline-lifecycle.mjs';
 
@@ -19,6 +21,7 @@ import {
     LINUX_FOLDER_CASES,
     inspectLinuxFolderInstaller,
 } from './linux-folder-installer-lifecycle.mjs';
+import { readLinuxFolderUpdateEvidence } from './linux-folder-update-evidence.mjs';
 import {
     inspectMacInstallPayload,
     inspectMacDistinctUpdate,
@@ -197,14 +200,19 @@ export async function consumeInstallerLifecycleEvidence(rawReceipt, rawExpected,
             'Require canonical complete installer case JSON.',
         );
         const status = inspectInstallerCaseObservation(value, item, expected);
-        if (value.observation?.kind === 'macos-owned-offline-launch/v2')
+        if (value.observation?.kind === 'macos-owned-offline-launch/v2') {
             await readMacOfflineRecords(value.observation, readBytes);
+            if (item.evidence.some(({ path }) => path === MAC_OFFLINE_PROCESS_OBSERVATION))
+                await readMacOfflineProcessObservation(value, item, expected, readBytes);
+        }
         if (value.observation?.kind === 'windows-native-readonly-consistency/v1')
             await readWindowsNativeRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v1')
             await readWindowsNativeOwnedRecords(value.observation, readBytes);
         if (value.observation?.kind === 'windows-native-owned-runtime/v2')
             await readWindowsNativeOwnedSiblingRecords(value.observation, readBytes);
+        if (item.id === 'linux-folder:update-distinct-version' && value.observation !== null)
+            await readLinuxFolderUpdateEvidence(value.observation, item, expected, readBytes);
         if (
             expected.lane === 'linux-x64' &&
             Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&

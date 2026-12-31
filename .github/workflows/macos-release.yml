@@ -57,7 +57,10 @@ jobs:
             - name: Exercise the final Mac installer lifecycle before staging the same ZIP
               if: github.ref_name == 'v0.6.0' && inputs.source-ref == '' && inputs.tooling-ref == ''
               timeout-minutes: 25
-              run: node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/observe-macos-installer-processes.py
+                  node --import tsx scripts/macos-hosted-installer-lifecycle.mjs --verify-offline-process-observation
             - name: Retain native lifecycle observations
               if:
                   always() && github.ref_name == 'v0.6.0' && inputs.source-ref == '' &&

@@ -16,6 +16,7 @@ export const MAC_OFFLINE_RECORD_LIMITS = Object.freeze({
 });
 const roles = Object.keys(MAC_OFFLINE_RECORD_LIMITS);
 const caseId = 'macos-bundle:offline-launch';
+export const MAC_OFFLINE_PROCESS_OBSERVATION = 'evidence/offline-process-observation.json';
 function references(records) {
     keys(records, roles);
     const paths = new Set(),
@@ -181,6 +182,118 @@ export async function readMacOfflineRecords(rawObservation, readBytes) {
             observation[role],
             'Mac lifecycle projection differs from retained ' + role,
         );
+}
+
+/** Replays the independently observed kernel-event lineage bound to this offline case. */
+export async function readMacOfflineProcessObservation(value, item, expected, readBytes) {
+    const paths = item.evidence.filter(({ path }) => path === MAC_OFFLINE_PROCESS_OBSERVATION);
+    assert.equal(paths.length, 1);
+    const [ref] = paths;
+    const bytes = await readBytes(ref.path, 128 * 1024);
+    assert.ok(Buffer.isBuffer(bytes) && bytes.length > 0 && bytes.length <= 128 * 1024);
+    assert.equal(bytes.length, ref.bytes);
+    assert.equal(hash(bytes), ref.sha256);
+    const record = parsed(bytes);
+    assert.equal(record.schemaVersion, 2);
+    assert.equal(record.kind, 'macos-independent-offline-installer-process-observation');
+    assert.equal(record.status, 'offline-process-lineage-observed-retired');
+    assert.equal(record.observerReady, true);
+    assert.equal(record.releaseAcceptance, false);
+    assert.equal(record.caseId, caseId);
+    for (const field of ['sourceCommit', 'sourceTree', 'runId', 'runAttempt', 'lane'])
+        assert.equal(record[field], expected[field]);
+    assert.equal(record.observerCommit, expected.sourceCommit);
+    assert.deepEqual(record.app.archive, value.package);
+    assert.deepEqual(record.app.offlineCaseRecord, item.lifecycleEvidence);
+    const payload = value.observation.installedPayload.payloadIdentity;
+    for (const [field, sha256] of [
+        ['installedExecutable', payload.executableSHA256],
+        ['installedAsar', payload.asarSHA256],
+    ]) {
+        assert.equal(record.app[field].sha256, sha256);
+        assert.ok(Number.isSafeInteger(record.app[field].bytes) && record.app[field].bytes > 0);
+    }
+    assert.equal(record.app.root.pid, value.observation.prequit.identity.pid);
+    assert.equal(record.app.root.pid, value.observation.closed.closure.pid);
+    assert.equal(record.app.allObservedProcessIdsAbsentAfterNormalQuit, true);
+
+    const continuous = record.eventSequences;
+    assert.ok(Array.isArray(continuous) && continuous.length > 0 && continuous.length <= 8192);
+    assert.ok(Number.isSafeInteger(record.streamFirstSequence) && record.streamFirstSequence >= 0);
+    assert.equal(continuous.at(-1), record.streamLastSequence);
+    for (const [offset, sequence] of continuous.entries())
+        assert.equal(
+            sequence,
+            record.streamFirstSequence + offset,
+            'Gap in native process events.',
+        );
+    const anchors = new Map();
+    for (const role of [
+        'before-offline-launch',
+        'after-offline-quit',
+        'after-offline-process-absence',
+    ]) {
+        const controls = record.events.filter((row) => row.role === role);
+        assert.deepEqual(
+            controls.map(({ kind }) => kind),
+            ['fork', 'exec', 'exit'],
+        );
+        assert.equal(controls[1].trueExecutable, true);
+        assert.deepEqual(controls[1].process, controls[2].process);
+        assert.equal(controls[2].waitStatus, 0);
+        for (const { sequence } of controls)
+            assert.equal(continuous[sequence - record.streamFirstSequence], sequence);
+        anchors.set(role, controls[2].sequence);
+    }
+    const instance = (process) => {
+        assert.ok(Number.isSafeInteger(process.pid) && process.pid > 1);
+        assert.ok(Number.isSafeInteger(process.auditVersion) && process.auditVersion > 0);
+        assert.match(process.startTime, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,9}Z$/);
+        return process.pid + ':' + process.startTime;
+    };
+    const events = record.appEvents,
+        live = new Map(),
+        forked = new Set();
+    assert.ok(Array.isArray(events) && events.length > 0 && events.length <= 256);
+    const root = instance(record.app.root);
+    let previous = anchors.get('before-offline-launch'),
+        rootExited = false;
+    for (const event of events) {
+        assert.ok(Number.isSafeInteger(event.sequence) && event.sequence > previous);
+        assert.equal(continuous[event.sequence - record.streamFirstSequence], event.sequence);
+        previous = event.sequence;
+        const identity = instance(event.process);
+        if (event.kind === 'fork') {
+            assert.ok(!forked.has(identity));
+            if (identity === root) assert.ok(event.root && forked.size === 0);
+            else assert.deepEqual(live.get(instance(event.parent)), event.parent);
+            live.set(identity, event.process);
+            forked.add(identity);
+        } else if (event.kind === 'exec') {
+            assert.ok(live.has(identity));
+            if (identity === root) assert.deepEqual(event.process, record.app.root);
+            live.set(identity, event.process);
+        } else {
+            assert.equal(event.kind, 'exit');
+            assert.deepEqual(live.get(identity), event.process);
+            assert.ok(
+                Number.isSafeInteger(event.waitStatus) &&
+                    event.waitStatus >= 0 &&
+                    event.waitStatus <= 65535,
+            );
+            live.delete(identity);
+            if (identity === root) {
+                assert.equal(event.sequence, record.app.rootExitSequence);
+                assert.equal(event.waitStatus, 0);
+                rootExited = true;
+            }
+        }
+    }
+    assert.ok(previous < anchors.get('after-offline-quit'));
+    assert.ok(anchors.get('after-offline-quit') < anchors.get('after-offline-process-absence'));
+    assert.ok(rootExited && live.size === 0 && forked.size > 1);
+    assert.equal(record.app.observedDescendants, forked.size - 1);
+    return { observedDescendants: record.app.observedDescendants, releaseAcceptance: false };
 }
 /** Small real-record producer. Inputs are retained native-adapter/build-info references,
  * not synthetic callbacks or summary booleans. Call only with independently selected
