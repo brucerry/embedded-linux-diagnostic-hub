@@ -1,0 +1,132 @@
+name: Replay the original exact Mac installer and process evidence
+
+on:
+    push:
+        branches: [ci/v060-macos-staged-installer-original-readback]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    readback:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        name: Replay original ${{ matrix.arch }} evidence
+        runs-on: ubuntu-24.04
+        timeout-minutes: 12
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: arm64
+                      nativeJob: '163839467420'
+                      buildJob: '163778006640'
+                      carrierId: '18304432122'
+                      carrierSHA256: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                      archiveSHA256: 666dd819884f1efb4c559fd72165621cdef3d34ab83b6ffc4f7d08e645bd5715
+                    - arch: x64
+                      nativeJob: '163839467846'
+                      buildJob: '163778007062'
+                      carrierId: '18305396422'
+                      carrierSHA256: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
+                      archiveSHA256: af3da51911132345490bd743c08441aaa57bb07fe0eb0b24727e329212e4c813
+        env:
+            SOURCE_COMMIT: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+            SOURCE_TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+            MAC_ORIGINAL_RUN_ID: '52920592829'
+            MAC_ORIGINAL_RUN_ATTEMPT: '1'
+            MAC_ORIGINAL_OBSERVER_COMMIT: e0a25d55baa8fe61be9123219af8c0cd64c3ae6e
+            NATIVE_JOB: ${{ matrix.nativeJob }}
+            BUILD_RUN: '52901770752'
+            BUILD_HEAD: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+            BUILD_JOB: ${{ matrix.buildJob }}
+            CARRIER_ID: ${{ matrix.carrierId }}
+            CARRIER_SHA256: ${{ matrix.carrierSHA256 }}
+            ARCHIVE_SHA256: ${{ matrix.archiveSHA256 }}
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Authenticate the original stock ZIP and native observation
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$MAC_ORIGINAL_OBSERVER_COMMIT"
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  job=$(gh api "$endpoint/jobs/$NATIVE_JOB")
+                  jq -e --arg run "$MAC_ORIGINAL_RUN_ID" --arg sha "$MAC_ORIGINAL_OBSERVER_COMMIT" '
+                    (.run_id|tostring) == $run and .head_sha == $sha and .run_attempt == 1
+                    and any(.steps[]; .name == "Interrupt the real atomic Repair and verify the fresh invocation recovers" and .conclusion == "success")
+                    and any(.steps[]; .name == "Replay all nine installer cases with native executable and parent event capture" and .conclusion == "success")
+                  ' <<< "$job" > /dev/null
+                  mkdir -m 700 candidate
+                  python3 -I -B scripts/ci/stage-native-automation-input.py "Diagnostic-Hub-macos-$HUB_MAC_ARCH.zip" candidate/release "macos-build-info-$HUB_MAC_ARCH.json"
+                  artifact_name="frozen-macos-installer-process-readback-$HUB_MAC_ARCH"
+                  list=$(gh api "$endpoint/runs/$MAC_ORIGINAL_RUN_ID/artifacts?per_page=100")
+                  artifact=$(jq -cer --arg name "$artifact_name" '
+                    [.artifacts[]|select(.name==$name and .expired==false)]
+                    | select(length==1) | .[0]
+                  ' <<< "$list")
+                  jq -e --arg run "$MAC_ORIGINAL_RUN_ID" --arg sha "$MAC_ORIGINAL_OBSERVER_COMMIT" '
+                    (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $sha
+                    and .workflow_run.repository_id == 1405501450 and .workflow_run.head_repository_id == 1405501450
+                    and (.digest|test("^sha256:[0-9a-f]{64}$")) and .size_in_bytes > 0 and .size_in_bytes < 1048576
+                  ' <<< "$artifact" > /dev/null
+                  id=$(jq -r .id <<< "$artifact")
+                  size=$(jq -r .size_in_bytes <<< "$artifact")
+                  digest=$(jq -r .digest <<< "$artifact")
+                  target="$RUNNER_TEMP/frozen-witness.zip"
+                  gh api "$endpoint/artifacts/$id/zip" 2>/dev/null > "$target"
+                  test "$(wc -c < "$target")" -eq "$size"
+                  printf '%s  %s\n' "${digest#sha256:}" "$target" | sha256sum -c -
+                  printf '%s\n' "$artifact" > "$RUNNER_TEMP/frozen-witness-custody.json"
+                  python3 -I -B - "$target" <<'PY'
+                  from pathlib import Path, PurePosixPath
+                  from zipfile import ZipFile
+                  import re
+                  import stat
+                  import sys
+
+                  root = Path('candidate/validation/macos-installer')
+                  root.mkdir(mode=0o700, parents=True)
+                  with ZipFile(sys.argv[1]) as carrier:
+                      members = [item for item in carrier.infolist() if not item.is_dir()]
+                      assert len(members) <= 150
+                      assert sum(item.file_size for item in members) <= 12 * 1024 * 1024
+                      for member in members:
+                          relative = PurePosixPath(member.filename)
+                          assert re.fullmatch(r'[a-zA-Z0-9_./-]+', member.filename)
+                          assert member.filename == relative.as_posix()
+                          assert not relative.is_absolute() and '..' not in relative.parts
+                          assert not stat.S_ISLNK(member.external_attr >> 16)
+                          assert 0 <= member.file_size <= 1024 * 1024
+                          file = root.joinpath(*relative.parts)
+                          file.parent.mkdir(parents=True, exist_ok=True)
+                          with file.open('xb') as output:
+                              contents = carrier.read(member)
+                              assert len(contents) == member.file_size
+                              output.write(contents)
+                  PY
+            - name: Read all native installer cases and anchored offline process events
+              run: |
+                  set -euo pipefail
+                  node --test tests/macos-offline-process-readback.test.mjs
+                  node scripts/ci/verify-staged-macos-process-readback.mjs candidate
+                  mkdir -m 700 readback
+                  cp "$RUNNER_TEMP/frozen-witness-custody.json" candidate/validation/macos-installer/evidence/offline-process-readback.json readback/
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: exact-original-macos-installer-process-readback-${{ matrix.arch }}
+                  path: readback/
+                  if-no-files-found: error
+                  retention-days: 30

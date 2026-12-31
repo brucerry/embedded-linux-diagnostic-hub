@@ -19,17 +19,22 @@ assert.ok(arch === 'arm64' || arch === 'x64');
 const expected = {
     sourceCommit: process.env.SOURCE_COMMIT,
     sourceTree: process.env.SOURCE_TREE,
-    observerCommit: process.env.GITHUB_SHA,
-    runId: process.env.GITHUB_RUN_ID,
-    runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+    observerCommit: process.env.MAC_ORIGINAL_OBSERVER_COMMIT ?? process.env.GITHUB_SHA,
+    runId: process.env.MAC_ORIGINAL_RUN_ID ?? process.env.GITHUB_RUN_ID,
+    runAttempt: process.env.MAC_ORIGINAL_RUN_ATTEMPT ?? process.env.GITHUB_RUN_ATTEMPT,
     lane: 'darwin-' + arch,
     version: '0.6.0',
 };
-async function read(relative, cap) {
+async function read(relative, cap, emptyLog = false) {
     assert.equal(relative, path.posix.normalize(relative));
     assert.ok(!relative.startsWith('/') && !relative.split('/').includes('..'));
     const file = path.join(output, relative);
     assert.equal(await realpath(file), file);
+    if (emptyLog) {
+        const state = await lstat(file, { bigint: true });
+        assert.ok(state.isFile() && state.nlink === 1n && state.size === 0n);
+        return Buffer.alloc(0);
+    }
     return readBoundedReceiptBytes(file, cap);
 }
 const report = JSON.parse(await read('hosted-installer-observation.json', 128 * 1024));
@@ -38,10 +43,16 @@ for (const key of ['sourceCommit', 'sourceTree', 'runId', 'runAttempt', 'lane'])
 assert.equal(report.status, 'verified');
 assert.equal(report.releaseAcceptance, false);
 for (const record of report.retained) {
-    const data = await read(record.path, 1024 * 1024);
+    const emptyLog = record.bytes === 0 && /^evidence\/child-\d+\.std(?:out|err)$/.test(record.path);
+    const data = await read(record.path, 1024 * 1024, emptyLog);
     assert.equal(data.length, record.bytes);
     assert.equal(hash(data), record.sha256);
 }
+const stages = JSON.parse(await read('evidence/stages.json', 128 * 1024));
+assert.equal(stages.context.sourceCommit, expected.sourceCommit);
+assert.equal(stages.context.sourceTree, expected.sourceTree);
+assert.equal(stages.nativeActionResults.cases.length, 9);
+assert.ok(stages.nativeActionResults.cases.every((item) => item.status === 'verified'));
 const caseId = 'macos-bundle:offline-launch';
 const casePath = 'cases/macos-bundle/offline-launch.json';
 const cases = report.retained.filter((item) => item.path === casePath);
