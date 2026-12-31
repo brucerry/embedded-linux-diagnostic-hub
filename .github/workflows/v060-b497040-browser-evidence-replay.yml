@@ -1,0 +1,136 @@
+name: Replay both browser GC workloads on the exact previously staged v0.6.0 archives
+'on':
+    push:
+        branches:
+            - ci/v060-b497040-browser-evidence-replay
+permissions:
+    contents: read
+    actions: read
+env:
+    CANDIDATE: b497040e2cf4097ff86d4e11357ede166603c034
+    TREE: db758396271c8ade11c1afaf45bebdeae20141e0
+jobs:
+    browser-workload:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 50
+        strategy:
+            fail-fast: false
+            matrix:
+                engine:
+                    - chromium
+                    - firefox
+                    - webkit
+                mode:
+                    - normal
+                    - forced
+        env:
+            ENGINE: ${{ matrix.engine }}
+            GC_MODE: ${{ matrix.mode }}
+            WEB_EXPECTED: 597c49e90e3c678949a3a9637cfbdeb5a29335d8110909e3a762ec966fa2101e
+            GATEWAY_EXPECTED: d063f63a273d2be8e726c69d4614858f8d76322299c9ff616b2caf9ca2f021ce
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 3
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Bind the observer to the frozen source and install its dependencies
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^^)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^^^{tree})" = "$TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npx --no-install playwright install --with-deps "$ENGINE"
+                  node scripts/build-portable-web.mjs
+            - name: Authenticate and extract the unchanged successful build artifact
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  build=6186ea3ae71f48adf03d1ef2a67909f96eef049f
+                  run=52951007539
+                  artifact=18322908812
+                  job=163940382256
+                  digest=cf5357c4081da981123090aeb013988051204d7d8da3c3495ee152e801539eb3
+                  size=530258
+                  base="repos/$GITHUB_REPOSITORY/actions"
+                  gh api "$base/jobs/$job" | jq -e --arg run "$run" --arg build "$build" '
+                      (.run_id|tostring) == $run and .head_sha == $build and .run_attempt == 1
+                      and .name == "web" and .conclusion == "success"
+                      and any(.steps[]; .name == "Build the shipping Web and Gateway archives" and .conclusion == "success")
+                  ' > /dev/null
+                  gh api "$base/artifacts/$artifact" | jq -e --arg run "$run" --arg build "$build"     --arg digest "sha256:$digest" --arg size "$size" --arg repo "$GITHUB_REPOSITORY_ID" '
+                      (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $build and .digest == $digest
+                      and (.workflow_run.repository_id|tostring) == $repo and (.workflow_run.head_repository_id|tostring) == $repo
+                      and .name == "staged-web-gateway-1" and .expired == false and (.size_in_bytes|tostring) == $size
+                  ' > /dev/null
+                  carrier="$RUNNER_TEMP/observed-staged-web-gateway.zip"
+                  timeout 45s gh api "$base/artifacts/$artifact/zip" 2>/dev/null | head -c "$((size + 1))" > "$carrier"
+                  test "$(wc -c < "$carrier")" -eq "$size"
+                  printf '%s  %s\n' "$digest" "$carrier" | sha256sum --check --strict
+                  mkdir -m 700 release
+                  for name in Diagnostic-Hub-Web-0.6.0.zip Diagnostic-Hub-Gateway-0.6.0.tar.gz; do
+                      unzip -p "$carrier" "$name" > "release/$name"
+                      unzip -p "$carrier" "$name.sha256" > "release/$name.sha256"
+                  done
+            - name: Check the Web and Gateway digests from the authenticated producing job
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  mkdir -m 700 "$evidence"
+                  cd release
+                  printf '%s  %s\n' "$WEB_EXPECTED" Diagnostic-Hub-Web-0.6.0.zip     "$GATEWAY_EXPECTED" Diagnostic-Hub-Gateway-0.6.0.tar.gz | sha256sum --check --strict
+                  sha256sum --check --strict *.sha256
+                  cp -- *.sha256 "$evidence/"
+            - name: Install the shipping Node entry in private storage
+              run: |
+                  set -euo pipefail
+                  gateway="$PWD/release/Diagnostic-Hub-Gateway-0.6.0.tar.gz"
+                  install_root=$(mktemp -d "$RUNNER_TEMP/shipping-gateway.XXXXXXXX")
+                  cert=$(mktemp -d "$RUNNER_TEMP/gateway-test-tls.XXXXXXXX")
+                  tar -xzf "$gateway" -C "$install_root"
+                  (cd "$install_root" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund \
+                      && node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs")
+                  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+                      -addext subjectAltName=IP:127.0.0.1 -keyout "$cert/key.pem" -out "$cert/cert.pem" 2>/dev/null
+                  {
+                      printf 'HUB_STOCK_GATEWAY_ROOT=%s\n' "$install_root"
+                      printf 'HUB_STOCK_GATEWAY_CERT_ROOT=%s\n' "$cert"
+                      printf 'HUB_STOCK_GATEWAY_ARCHIVE=%s\n' "$gateway"
+                      printf 'HUB_STOCK_GATEWAY_SHA256=%s\n' "$(cut -d ' ' -f 1 "$gateway.sha256")"
+                  } >> "$GITHUB_ENV"
+            - name: Capture real user cycles against the unchanged staged pair in one browser
+              timeout-minutes: 41
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  web="$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"
+                  web_sha=$(cut -d ' ' -f 1 "$web.sha256")
+                  test "$web_sha" = "$WEB_EXPECTED"
+                  test "$HUB_STOCK_GATEWAY_SHA256" = "$GATEWAY_EXPECTED"
+                  node --import tsx tests/staged-web-soak.mts "$web" "$web_sha" "$ENGINE" "$GC_MODE" "$evidence/soak.json"
+                  jq -e --arg sha "$web_sha" --arg mode "$GC_MODE" '
+                      .archive.sha256 == $sha and .mode == $mode
+                      and .measurement.window.warmupEndMs - .measurement.window.warmupStartMs >= 300000
+                      and .measurement.window.measuredEndMs - .measurement.window.measuredStartMs >= 1800000
+                      and .measurement.window.completedCycles >= 100
+                      and .observedBrowserProcessesRetired and .gatewayClosure.normalGatewayExit
+                      and .releaseAcceptance == false
+                  ' "$evidence/soak.json"
+                  printf '%s  %s\n' "$(jq -r .timelineSHA256 "$evidence/soak.json")" "$evidence/soak.json.cycles.jsonl" | sha256sum -c -
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name:
+                      staged-browser-workload-${{ matrix.engine }}-${{ matrix.mode }}-${{
+                      github.run_attempt }}
+                  path: ${{ runner.temp }}/web-gateway-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30

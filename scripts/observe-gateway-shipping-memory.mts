@@ -173,14 +173,15 @@ async function main() {
             endpoint && stdout === ready && !excess,
             'Owned Gateway startup was not observed.',
         );
-        sampler = await openGatewayRuntimeSamples({
+        const ownedSampler = await openGatewayRuntimeSamples({
             child,
             root,
             entrySHA256: admitted.entrySHA256,
             endpoint,
             gcMode: mode,
         });
-        const before = await sampler.sample();
+        sampler = ownedSampler;
+        const before = await ownedSampler.sample();
         const cycles = [];
         let totalCycles = 0;
         let lastCheckpoint = before;
@@ -224,7 +225,7 @@ async function main() {
                     owners.listenerCloseEvent &&
                     owners.zeroTCPConnectionsObserved,
             );
-            const checkpoint: typeof before = await sampler.sample();
+            const checkpoint: typeof before = await ownedSampler.sample();
             assert.ok(checkpoint.monotonicMs > lastCheckpoint.monotonicMs);
             lastCheckpoint = checkpoint;
             assert.deepEqual(
@@ -243,7 +244,7 @@ async function main() {
             };
         };
         const measurement = soak
-            ? await observeStagedSoak(exercise, async (row) => {
+            ? await observeStagedSoak(exercise, async (row: unknown) => {
                   const bytes = JSON.stringify(row) + '\n';
                   assert.ok(Buffer.byteLength(bytes) < 128 * 1024);
                   await timeline!.write(bytes);
@@ -253,10 +254,9 @@ async function main() {
         if (!soak)
             for (let ordinal = 1; ordinal <= cycleCount; ordinal++)
                 cycles.push(await exercise('preflight', ordinal));
-        const { processIdentity, runtime } = sampler;
-        const finished = sampler;
+        const { processIdentity, runtime } = ownedSampler;
         sampler = undefined;
-        const inspectorClose = await finished.close();
+        const inspectorClose = await ownedSampler.close();
         closeRequested = true;
         assert.equal(child.kill('SIGTERM'), true);
         assert.deepEqual(await childClose, [0, null]);
