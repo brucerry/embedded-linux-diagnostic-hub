@@ -201,7 +201,7 @@ async function runCase(id, command, env, directory, evidence, cases) {
 // Publication re-reads live Jobs and Artifacts as well, before each draft write boundary.
 let currentService;
 function productService(selected) {
-    if (mode === 'verify') {
+    if (mode === 'verify' && includesWindowsSetup(selected.version)) {
         assert.equal(process.env.GITHUB_ACTIONS, 'true');
         assert.ok(
             process.env.GH_TOKEN,
