@@ -163,9 +163,27 @@ jobs:
         permissions:
             contents: write
         uses: ./.github/workflows/macos-release.yml
+    observe-windows-installers:
+        needs: desktop
+        permissions:
+            contents: read
+            actions: read
+        uses: ./.github/workflows/qualify-windows-installer.yml
+    observe-linux-installers:
+        needs: linux
+        permissions:
+            contents: read
+            actions: read
+        uses: ./.github/workflows/qualify-linux-installer.yml
+    installer-receipts:
+        needs: [website, observe-windows-installers, observe-linux-installers, macos]
+        permissions:
+            contents: write
+            actions: read
+        uses: ./.github/workflows/seal-installers.yml
     qualify-staged:
         name: Consume final staged artifacts (${{ matrix.lane }})
-        needs: [website, desktop, linux, macos]
+        needs: [website, desktop, linux, macos, installer-receipts]
         if: github.event.repository.private == false
         strategy:
             fail-fast: false
@@ -225,7 +243,7 @@ jobs:
                   if-no-files-found: error
     qualify-staged-macos:
         name: Consume final staged artifacts (${{ matrix.lane }})
-        needs: [website, desktop, linux, macos]
+        needs: [website, desktop, linux, macos, installer-receipts]
         if: github.event.repository.private == false
         strategy:
             fail-fast: false

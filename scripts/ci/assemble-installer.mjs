@@ -37,6 +37,10 @@ const read = await installerReader(source);
 let selected = read;
 if (command === 'prepare' && lane.startsWith('darwin-'))
     selected = await (await import('../lib/macos-installer-proof.mjs')).macRawReader(read);
+if (command === 'prepare' && lane === 'linux-x64')
+    selected = (await import('../lib/linux-installer-proof.mjs')).linuxRawReader(read, expected);
+if (command === 'prepare' && lane === 'win32-x64')
+    selected = (await import('../lib/windows-installer-proof.mjs')).windowsRawReader(read);
 const { draft, files } = await buildInstallerProof(expected, selected);
 const subject = canonicalRecord(draft);
 if (command === 'prepare') {
