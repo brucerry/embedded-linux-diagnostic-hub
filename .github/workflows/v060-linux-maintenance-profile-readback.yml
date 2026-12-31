@@ -1,0 +1,277 @@
+name: Verify real Linux profile files across staged Repair and distinct-version update
+
+on:
+    push:
+        branches: [ci/v060-linux-maintenance-profile-readback]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+
+jobs:
+    select:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-24.04
+        timeout-minutes: 8
+        outputs:
+            appimage_sha256: ${{ steps.verify.outputs.appimage_sha256 }}
+            folder_sha256: ${{ steps.verify.outputs.folder_sha256 }}
+            info_sha256: ${{ steps.verify.outputs.info_sha256 }}
+        steps:
+            - name: Authenticate the exact successful Linux build job and ZIP
+              id: verify
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  BUILD_RUN: '52901254458'
+                  BUILD_JOB: '163776322424'
+                  BUILD_HEAD: 6970fbf88ed4e4e355769fa9f068f8eb34b03480
+                  ARTIFACT: '18303903856'
+                  CARRIER_SHA256: 92d9c652392c68eabddd397393674f2bbe1d6c0b852a768f3a39cf416aefc962
+                  CARRIER_BYTES: '247518589'
+              run: |
+                  set -euo pipefail
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  gh api "$endpoint/jobs/$BUILD_JOB" | jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" '
+                      (.run_id|tostring) == $run and .run_attempt == 1 and .head_sha == $head
+                      and .name == "linux" and .conclusion == "success"
+                      and any(.steps[]; .name == "Build the exact Linux distribution archives" and .conclusion == "success")
+                  ' >/dev/null
+                  gh api "$endpoint/artifacts/$ARTIFACT" | jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" \
+                      --arg size "$CARRIER_BYTES" --arg sha "sha256:$CARRIER_SHA256" '
+                      (.size_in_bytes|tostring) == $size and (.workflow_run.id|tostring) == $run
+                      and .workflow_run.head_sha == $head and .workflow_run.repository_id == 1405501450
+                      and .workflow_run.head_repository_id == 1405501450
+                      and .name == "Diagnostic-Hub-linux-x64" and .expired == false and .digest == $sha
+                  ' >/dev/null
+                  carrier="$RUNNER_TEMP/f133-linux.zip"
+                  timeout 180s gh api "$endpoint/artifacts/$ARTIFACT/zip" 2>/dev/null \
+                      | head -c "$((CARRIER_BYTES + 1))" > "$carrier"
+                  test "$(wc -c < "$carrier")" -eq "$CARRIER_BYTES"
+                  printf '%s  %s\n' "$CARRIER_SHA256" "$carrier" | sha256sum -c -
+                  for member in Diagnostic-Hub-linux-x64.{AppImage,tar.gz} linux-build-info.json; do
+                      unzip -p "$carrier" "$member" | sha256sum | cut -d ' ' -f 1 > "$RUNNER_TEMP/$member.digest"
+                  done
+                  {
+                      printf 'appimage_sha256=%s\n' "$(cat "$RUNNER_TEMP/Diagnostic-Hub-linux-x64.AppImage.digest")"
+                      printf 'folder_sha256=%s\n' "$(cat "$RUNNER_TEMP/Diagnostic-Hub-linux-x64.tar.gz.digest")"
+                      printf 'info_sha256=%s\n' "$(cat "$RUNNER_TEMP/linux-build-info.json.digest")"
+                  } >> "$GITHUB_OUTPUT"
+    installers:
+        needs: select
+        runs-on: ubuntu-22.04
+        timeout-minutes: 70
+        env:
+            CANDIDATE_SOURCE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+            APPIMAGE_SHA256: ${{ needs.select.outputs.appimage_sha256 }}
+            FOLDER_SHA256: ${{ needs.select.outputs.folder_sha256 }}
+            INFO_SHA256: ${{ needs.select.outputs.info_sha256 }}
+        defaults:
+            run:
+                working-directory: candidate
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 5
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - name: Bind the frozen candidate and the diagnostic-only observer revisions
+              run: |
+                  set -euo pipefail
+                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD~4)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: 18303903856
+                  merge-multiple: true
+                  run-id: 52901254458
+                  github-token: ${{ github.token }}
+                  path: candidate/release
+            - name: Verify the previously selected staged installer bytes
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf '%s  %s\n' "$APPIMAGE_SHA256" Diagnostic-Hub-linux-x64.AppImage \
+                      "$FOLDER_SHA256" Diagnostic-Hub-linux-x64.tar.gz "$INFO_SHA256" linux-build-info.json \
+                      | sha256sum --check --strict
+                  sha256sum -c Diagnostic-Hub-linux-x64.AppImage.sha256 Diagnostic-Hub-linux-x64.tar.gz.sha256
+            - name: Prepare isolated offline Linux desktop and the pinned SDK
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  if ! command -v xwininfo || ! command -v xprop || ! command -v xvfb-run || ! command -v xauth; then
+                      sudo -n apt-get update -qq
+                      sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true
+                  python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Independently build a synthetic managed 0.5.99 predecessor, not public v0.5.2
+              shell: bash
+              timeout-minutes: 16
+              run: |
+                  set -euo pipefail
+                  stamp="$(mktemp -d "$RUNNER_TEMP/hub-synthetic-predecessor.XXXXXXXX")"
+                  work="$stamp/worktree"
+                  git clone --shared --no-checkout "$GITHUB_WORKSPACE/candidate" "$work"
+                  git -C "$work" remote set-url origin https://github.com/brucerry/embedded-linux-diagnostic-hub.git
+                  git -C "$work" checkout --detach "$CANDIDATE_SOURCE"
+                  mkdir "$GITHUB_WORKSPACE/candidate/release-predecessor"
+                  cd "$work"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,writeFileSync} from 'node:fs';
+                  for (const [file, expected] of [['package.json',1],['package-lock.json',2]]) {
+                      const raw=readFileSync(file,'utf8');
+                      const original=JSON.parse(raw);
+                      const pin=file==='package-lock.json';
+                      assert.equal(original.version,'0.6.0');
+                      if(pin) assert.equal(original.packages[''].version,'0.6.0');
+                      let count=0;
+                      const rewritten=raw.replace(/"version": "0\.6\.0"/g,()=>{
+                          if (++count>expected) throw Error('Unexpected version match.');
+                          return '"version": "0.5.99"';
+                      });
+                      assert.equal(count,expected);
+                      original.version='0.5.99';
+                      if(pin) original.packages[''].version='0.5.99';
+                      assert.deepEqual(JSON.parse(rewritten),original);
+                      writeFileSync(file,rewritten);
+                  }
+                  JS
+                  git diff --name-only | diff -u - <(printf '%s\n' package-lock.json package.json)
+                  export XDG_CACHE_HOME="$(mktemp -d "$stamp/cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  export HUB_SYNTHETIC_TREE="$(git rev-parse 'HEAD^{tree}')"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {createHash} from 'node:crypto';
+                  import {createReadStream,copyFileSync,constants,readFileSync,statSync,writeFileSync} from 'node:fs';
+                  import path from 'node:path';
+                  import {extractFile} from '@electron/asar';
+                  const name='Diagnostic-Hub-linux-x64.tar.gz', version='0.5.99';
+                  assert.equal(JSON.parse(extractFile('release/linux-unpacked/resources/app.asar','package.json')).version,version);
+                  const output=path.join(process.env.GITHUB_WORKSPACE,'candidate','release-predecessor');
+                  const target=path.join(output,name);
+                  copyFileSync(path.join('release',name),target,constants.COPYFILE_EXCL);
+                  copyFileSync('release/Diagnostic-Hub-linux-x64.AppImage',path.join(output,'Diagnostic-Hub-linux-x64.AppImage'),constants.COPYFILE_EXCL);
+                  async function sha(file){ const h=createHash('sha256'); for await(const b of createReadStream(file)) h.update(b); return h.digest('hex'); }
+                  const artifact={name,bytes:statSync(target).size,sha256:await sha(target)};
+                  assert.equal(artifact.sha256,await sha(path.join('release',name)));
+                  const metadata={kind:'synthetic-managed-predecessor',sourceCommit:process.env.CANDIDATE_SOURCE,sourceTree:process.env.HUB_SYNTHETIC_TREE,version,artifact,versionOnlyOverrides:{
+                    packageJSON:await sha('package.json'),lockJSON:await sha('package-lock.json'),
+                  }};
+                  writeFileSync(path.join(output,'synthetic-build.json'),JSON.stringify(metadata)+'\n',{flag:'wx',mode:0o600});
+                  JS
+            - name: Stage the exact-source test imports and generate an application-format report
+              run: |
+                  set -euo pipefail
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  cp "$GITHUB_WORKSPACE/scripts/ci/linux-menu-packaged-envelope.mts" scripts/ci/
+                  cp "$GITHUB_WORKSPACE/scripts/ci/linux-saved-profile-fixture.mts" scripts/ci/
+                  test "$(git diff --name-only)" = scripts/ci/linux-menu-packaged-envelope.mts
+                  cmp scripts/ci/linux-menu-packaged-envelope.mts "$GITHUB_WORKSPACE/scripts/ci/linux-menu-packaged-envelope.mts"
+                  cmp scripts/ci/linux-saved-profile-fixture.mts "$GITHUB_WORKSPACE/scripts/ci/linux-saved-profile-fixture.mts"
+                  profile_fixture="$(mktemp -d "$HOME/.hub-valid-profile.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-saved-profile-fixture.mts "$profile_fixture"
+                  printf 'HUB_VALID_PROFILE_FIXTURE=%s\n' "$profile_fixture" >> "$GITHUB_ENV"
+            - name: Verify saved trust and report data through the staged folder Repair and update
+              shell: bash
+              timeout-minutes: 35
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  for mode in --same-run-repair --distinct-update-only; do
+                  echo PACKAGED_OFFLINE_XVFB_START
+                  # Keep the Xvfb supervisor outside PID 1; only the tested app and
+                  # installer enter the loopback-only network/mount/PID namespace.
+                  /usr/bin/timeout 500s /usr/bin/xvfb-run -a -e /dev/stderr -s "-screen 0 1280x800x24 -nolisten tcp" \
+                    /bin/bash -c '
+                      set -euo pipefail
+                      echo PACKAGED_OFFLINE_DISPLAY_READY
+                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                        /bin/bash -c "$4" _ \
+                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                        /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" DEBUG="pw:browser" \
+                        GITHUB_SHA="$CANDIDATE_SOURCE" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /bin/bash -c "$5" _ \
+                        "$3" --import tsx scripts/ci/linux-menu-packaged-envelope.mts "$6"
+                    ' _ "$uid" "$gid" "$HUB_PRIVATE_NODE" \
+                      '/usr/sbin/ip link set lo up && exec "$@"' \
+                      'set -euo pipefail; echo PACKAGED_OFFLINE_NAMESPACE_READY; /usr/bin/timeout 10s /usr/bin/python3 -I -B scripts/ci/linux-offline-display-probe.py; echo PACKAGED_OFFLINE_X11_READY; if /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true; then echo PACKAGED_OFFLINE_USERNS_AVAILABLE; else echo PACKAGED_OFFLINE_USERNS_UNAVAILABLE; fi; exec "$@"' "$mode"
+                  done
+            - name: Exercise the native lifecycle and bounded recovery observer
+              timeout-minutes: 24
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  fixture="$(mktemp -d "$HOME/.hub-managed-ci.XXXXXXXX")"
+                  rmdir "$fixture"
+                  printf 'HUB_MANAGED_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
+                  export HUB_RUN_CANDIDATE="$PWD/release"
+                  export HUB_RUN_PREDECESSOR="$PWD/release-predecessor"
+                  export HUB_RUN_FIXTURE="$fixture"
+                  export HUB_RUN_WITNESS="$GITHUB_WORKSPACE/scripts/ci/linux-managed-appimage-diagnostic.py"
+                  /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+                    /bin/bash -c '
+                      set -euo pipefail
+                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                        /bin/bash -c "$3" _ \
+                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                        /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+                        GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /usr/bin/python3 -I -B "$HUB_RUN_WITNESS" \
+                        --artifact-dir "$HUB_RUN_CANDIDATE" --source-sha "$CANDIDATE_SOURCE" --work-dir "$HUB_RUN_FIXTURE" \
+                        --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 \
+                        --saved-profile-fixture "$HUB_VALID_PROFILE_FIXTURE" \
+                        --interrupt-uninstall --require-private-pid-namespace
+                    ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
+            - name: Rehash both staged artifacts after the native observation
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf '%s  %s\n' "$APPIMAGE_SHA256" Diagnostic-Hub-linux-x64.AppImage \
+                      "$FOLDER_SHA256" Diagnostic-Hub-linux-x64.tar.gz "$INFO_SHA256" linux-build-info.json \
+                      | sha256sum --check --strict
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: linux-folder-f133128-profile-repair-and-update
+                  path: candidate/validation/linux-folder-witness-*/
+                  if-no-files-found: warn
+                  retention-days: 30
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
+              with:
+                  name: linux-managed-appimage-f133128-profile-repair-and-update
+                  path: ${{ env.HUB_MANAGED_FIXTURE }}/evidence/
+                  if-no-files-found: error
+                  retention-days: 14

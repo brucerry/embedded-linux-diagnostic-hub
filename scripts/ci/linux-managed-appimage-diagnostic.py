@@ -448,6 +448,47 @@ def check_sentinels(expected):
     return {path.name: identity for path, identity in expected.items()}
 
 
+class SavedProfile:
+    def __init__(self, seed, installed_profile, evidence_root, operation):
+        self.evidence = evidence_root / f'{operation}-profile'
+        self.evidence.mkdir(mode=0o700)
+        names, _ = read_json(seed / 'fixture.json', 4096)
+        require(set(names) == {'knownHosts', 'updateReport'} and
+                names['knownHosts'] == 'known-hosts.json' and
+                re.fullmatch(r'update-reports/report-[a-f0-9-]{36}\.json', names['updateReport']),
+                'Unexpected profile fixture file')
+        self.paths = {}
+        for role, name in names.items():
+            target = installed_profile / name
+            target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            limit = 64 * 1024 if role == 'knownHosts' else 512 * 1024
+            with target.open('xb') as output:
+                before, data = observed(seed / name, limit, os.getuid(), contents=True)
+                output.write(data)
+            require(bytes_identity(observed(target, limit, os.getuid())[0]) == bytes_identity(before),
+                    'Preservation seed changed before the test')
+            self.paths[role] = (target, limit)
+        self.before = self.snapshot('before')
+
+    def snapshot(self, phase):
+        retained = {}
+        for role, (target, limit) in self.paths.items():
+            observation, data = observed(target, limit, os.getuid(), contents=True)
+            name = f'{phase}-{role}.json'
+            with (self.evidence / name).open('xb') as output:
+                output.write(data)
+            retained[role] = {'name': name, **bytes_identity(observation)}
+        return retained
+
+    def close(self):
+        after = self.snapshot('after')
+        require(all({k: row[k] for k in ('bytes', 'sha256')} ==
+                    {k: self.before[role][k] for k in ('bytes', 'sha256')}
+                    for role, row in after.items()),
+                'Trusted hosts or the saved application report changed during maintenance')
+        return {'scope': self.evidence.name, 'before': self.before, 'after': after}
+
+
 class WindowData(c.Union):
     _fields_ = [('longs', c.c_long * 5)]
 
@@ -810,9 +851,14 @@ def run(args, receipt):
         cases['launch']['privateNamespaceImmediatelyAfterClose'] = observe_empty_process_namespace()
     preservation = add_sentinels(main, before['installationId'])
     cases['repair'] = repair = {}
+    if args.saved_profile_fixture:
+        repair_data = SavedProfile(args.saved_profile_fixture, profile(main, before['installationId']),
+                                   work / 'evidence', 'repair')
     run_setup(main, source, 'repair', 'repair', repair)
     check_replacement(main, source, source, before, repair)
     repair['preservation'] = check_sentinels(preservation)
+    if args.saved_profile_fixture:
+        repair['savedProfileFiles'] = repair_data.close()
     remove_replacement(main, source, source, repair, preservation, 'uninstall-after-repair')
 
     cases['uninstall'] = removal = {'source': {}, 'initialInstall': {}}
@@ -843,6 +889,9 @@ def run(args, receipt):
         run_setup(upgrade, predecessor, 'repair', 'predecessor-repair', predecessor_repair)
         check_replacement(upgrade, predecessor, predecessor, prior, predecessor_repair)
         predecessor_repair['preservation'] = check_sentinels(preservation)
+        if args.saved_profile_fixture:
+            update_data = SavedProfile(args.saved_profile_fixture, profile(upgrade, prior['installationId']),
+                                       work / 'evidence', 'update')
         run_setup(upgrade, successor, 'update', 'update', update)
         check_replacement(upgrade, predecessor, successor, predecessor_repair['active'], update, predecessor_repair)
         update['preservation'] = check_sentinels(preservation)
@@ -853,6 +902,8 @@ def run(args, receipt):
         if args.require_private_pid_namespace:
             launch['privateNamespaceImmediatelyAfterClose'] = observe_empty_process_namespace()
         update['preservationAfterLaunch'] = check_sentinels(preservation)
+        if args.saved_profile_fixture:
+            update['savedProfileFiles'] = update_data.close()
         remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:
         cases['distinctUpdate'] = {'status': 'skipped', 'reason': 'No separately built managed predecessor fixture supplied'}
@@ -896,6 +947,7 @@ def main():
     parser.add_argument('--predecessor-artifact-dir', type=Path)
     parser.add_argument('--predecessor-source-sha')
     parser.add_argument('--predecessor-version')
+    parser.add_argument('--saved-profile-fixture', type=Path)
     parser.add_argument('--interrupt-uninstall', action='store_true',
                         help='Cut an owned uninstall at observed durable deleting progress, then resume')
     parser.add_argument('--require-private-pid-namespace', action='store_true',
@@ -903,6 +955,11 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     inspect_host(args)
+    if args.saved_profile_fixture:
+        seed = args.saved_profile_fixture
+        require(seed.is_absolute() and seed.resolve(strict=True) == seed and seed.stat().st_uid == os.getuid(),
+                'Saved profile fixture must be a private runner-owned directory')
+
     subreaper()
     args.work_dir.mkdir(mode=0o700)
     evidence = args.work_dir / 'evidence'
