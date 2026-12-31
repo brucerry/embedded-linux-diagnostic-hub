@@ -32,6 +32,7 @@ test('Explicit desktop disconnect waits for channel close before retiring the ca
     assert.equal(session.disconnectDesktop(), closed);
     assert.equal(session.isConnected, false);
     assert.throws(() => session.assertCanReplaceConnection(), /Wait for the terminal/);
+    await Promise.resolve();
     assert.deepEqual(events, ['channel-close']);
     channel.resolve();
     await until(() => events.includes('destroy'));
@@ -42,11 +43,17 @@ test('Explicit desktop disconnect waits for channel close before retiring the ca
     session.assertCanReplaceConnection();
 });
 
-test('A failed desktop terminal drain destroys the original transport and propagates the failure', async () => {
-    const session = new SshSession();
-    let destroyed = 0;
+test('A rejected desktop channel close signals disconnection and waits for the transport', async () => {
+    const transport = deferred();
+    const events: string[] = [];
+    const session = new SshSession(() => {
+        assert.equal(session.isConnected, false);
+        events.push('disconnected');
+    });
     const terminal = {
-        close: () => {},
+        close: () => {
+            assert.equal(session.disconnectDesktop(), closed);
+        },
         join: async () => {
             throw Error('channel failed');
         },
@@ -54,14 +61,98 @@ test('A failed desktop terminal drain destroys the original transport and propag
     Object.assign(session, {
         client: {
             destroy() {
-                destroyed++;
+                events.push('destroy');
+            },
+            owners: {
+                join: () => {
+                    events.push('join');
+                    return transport.promise;
+                },
+            },
+        },
+        options: {},
+        ready: true,
+        terminal,
+        terminals: new Set([terminal]),
+    });
+    const closed = session.disconnectDesktop();
+    const failed = assert.rejects(closed, /channel failed/);
+    await until(() => events.includes('join'));
+    assert.deepEqual(events, ['disconnected', 'destroy', 'join']);
+    assert.equal(session.disconnectDesktop(), closed);
+    assert.throws(() => session.assertCanReplaceConnection(), /Wait for the terminal/);
+    transport.resolve();
+    await failed;
+    assert.equal(session.isConnected, false);
+    session.assertCanReplaceConnection();
+});
+
+test('A desktop channel timeout still waits for transport closure', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const transport = deferred(),
+        joining = deferred(),
+        channel = deferred();
+    const session = new SshSession();
+    const terminal = { close() {}, join: () => channel.promise };
+    Object.assign(session, {
+        client: {
+            destroy() {},
+            owners: {
+                join: () => {
+                    joining.resolve();
+                    return transport.promise;
+                },
             },
         },
         terminals: new Set([terminal]),
     });
-    await assert.rejects(session.disconnectDesktop(), /channel failed/);
-    assert.equal(destroyed, 1);
-    assert.equal(session.isConnected, false);
+    const closed = session.disconnectDesktop();
+    const failed = assert.rejects(closed, /retirement was not acknowledged/);
+    await Promise.resolve();
+    t.mock.timers.tick(30000);
+    await joining.promise;
+    assert.equal(session.disconnectDesktop(), closed);
+    assert.throws(() => session.assertCanReplaceConnection(), /Wait for the terminal/);
+    channel.resolve();
+    transport.resolve();
+    await failed;
+    session.assertCanReplaceConnection();
+});
+
+test('Unverified desktop ownership retains the reservation and all cleanup errors', async () => {
+    const failures = [Error('channel'), Error('destroy'), Error('owner')];
+    let notified = 0;
+    const session = new SshSession(() => {
+        notified++;
+    });
+    const terminal = {
+        close() {
+            throw failures[0];
+        },
+    };
+    Object.assign(session, {
+        client: {
+            destroy() {
+                throw failures[1];
+            },
+            owners: {
+                join: async () => {
+                    throw failures[2];
+                },
+            },
+        },
+        terminal,
+        terminals: new Set([terminal]),
+    });
+    const closed = session.disconnectDesktop();
+    await assert.rejects(closed, (error) => {
+        assert.ok(error instanceof AggregateError);
+        assert.deepEqual(error.errors, failures);
+        return true;
+    });
+    assert.equal(notified, 1);
+    assert.equal(session.disconnectDesktop(), closed);
+    assert.throws(() => session.assertCanReplaceConnection(), /Wait for the terminal/);
 });
 
 test('A desktop manual shell closes on the wire before transport exit and the next session can reconnect', async () => {

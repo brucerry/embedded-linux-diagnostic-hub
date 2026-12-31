@@ -433,19 +433,48 @@ export class SshSession {
     disconnectDesktop(): Promise<void> {
         if (this.desktopRetirement) return this.desktopRetirement;
         const terminals = [...this.terminals];
-        const client = this.detach();
+        const client = this.detach('drain');
+        let confirmed = false;
         const retirement = (async () => {
+            // Install the reservation before terminal callbacks can re-enter disconnect.
+            await Promise.resolve();
+            const failures: unknown[] = [];
+            const record = (error: unknown) => {
+                failures.push(error);
+                if (failures.length === 1 && client) {
+                    // The detached client's close listener cannot update the renderer.
+                    try {
+                        this.onDisconnected();
+                    } catch (notifyError) {
+                        failures.push(notifyError);
+                    }
+                }
+            };
             try {
                 await this.drainTerminals(
                     terminals,
                     'Desktop terminal retirement was not acknowledged.',
                 );
-            } finally {
-                client?.destroy();
+            } catch (error) {
+                record(error);
             }
-            await client?.owners.join();
+            try {
+                client?.destroy();
+            } catch (error) {
+                record(error);
+            }
+            try {
+                await client?.owners.join();
+                confirmed = true;
+            } catch (error) {
+                record(error);
+            }
+            if (failures.length === 1) throw failures[0];
+            if (failures.length) throw new AggregateError(failures, 'SSH cleanup failed.');
         })().finally(() => {
-            if (this.desktopRetirement === retirement) this.desktopRetirement = undefined;
+            // Unknown ownership stays reserved even after a rejected disconnect.
+            if (confirmed && this.desktopRetirement === retirement)
+                this.desktopRetirement = undefined;
         });
         this.desktopRetirement = retirement;
         return retirement;
@@ -455,7 +484,7 @@ export class SshSession {
         this.detach()?.destroy();
     }
 
-    private detach() {
+    private detach(terminal: 'close' | 'drain' = 'close') {
         this.streams.clear();
         this.consoleHost?.invalidate();
         this.consoleOwner?.controller.abort();
@@ -464,7 +493,7 @@ export class SshSession {
         this.cancelledAutomation.clear();
         this.network.clear();
         this.cancelClock?.();
-        this.terminal?.close();
+        if (terminal === 'close') this.terminal?.close();
         this.ready = false;
         const client = this.client;
         this.client = null;
