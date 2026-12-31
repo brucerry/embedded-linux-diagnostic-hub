@@ -15,14 +15,23 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
     let channels = 0,
         pumps = 0,
         writes = 0;
+    let acknowledged = 0,
+        pendingBytes = 0;
+    let credit: ReturnType<typeof deferred> | undefined;
     const peerClose = new SshCloseObservation();
     const server = await gatewayFixture(undefined, {
         exec: (_command, channel) => {
             writes++;
+            acknowledged = pendingBytes = 0;
+            let closed = false;
+            let finishWrite: (() => void) | undefined;
             channels++;
             peerClose.server(channel);
             const release = owners.take('channel', 'loopback exec');
             channel.once('close', () => {
+                closed = true;
+                credit?.resolve();
+                finishWrite?.();
                 channels--;
                 release();
             });
@@ -36,15 +45,27 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
                     for (
                         let offset = 0;
                         offset < payloadBytes && !channel.destroyed;
-                        offset += 16384
+                        offset += 32768
                     ) {
-                        const sink = offset % 32768 ? channel.stderr : channel;
-                        await new Promise<void>((resolve, reject) =>
+                        // Bound the synthetic producer below ssh2's shared two-MiB
+                        // channel window. Switching stdout/stderr while blocked can
+                        // repeat a stale write callback on window adjustment.
+                        while (!closed && offset - acknowledged >= 768 * 1024) {
+                            credit = deferred();
+                            await credit.promise;
+                            credit = undefined;
+                        }
+                        if (closed) return;
+                        const sink = offset % 65536 ? channel.stderr : channel;
+                        await new Promise<void>((resolve, reject) => {
+                            finishWrite = resolve;
                             sink.write(
-                                Buffer.alloc(Math.min(16384, payloadBytes - offset), 65),
+                                Buffer.alloc(Math.min(32768, payloadBytes - offset), 65),
                                 (error) => (error ? reject(error) : resolve()),
-                            ),
-                        );
+                            );
+                        });
+                        finishWrite = undefined;
+                        if (closed) return;
                     }
                     if (!channel.destroyed) {
                         channel.exit(0);
@@ -65,7 +86,30 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
     try {
         await ssh.connect(server.options, async (value) => value === server.pinned);
         const rpc = (request: Parameters<SshSession['automationStream']>[0]) =>
-            owners.join('rpc-ack', 'SSH stream request', () => ssh.automationStream(request));
+            owners.join('rpc-ack', 'SSH stream request', async () => {
+                const result = await ssh.automationStream(request);
+                if (
+                    result &&
+                    typeof result === 'object' &&
+                    'type' in result &&
+                    result.type === 'data' &&
+                    'totalBytes' in result &&
+                    typeof result.totalBytes === 'number'
+                ) {
+                    pendingBytes = result.totalBytes;
+                }
+                if (
+                    request &&
+                    typeof request === 'object' &&
+                    'action' in request &&
+                    request.action === 'ack'
+                ) {
+                    acknowledged += pendingBytes;
+                    pendingBytes = 0;
+                    credit?.resolve();
+                }
+                return result;
+            });
         const transport = {
             automationStream: rpc,
             automationConnection: () => ssh.automationConnection,
@@ -109,10 +153,13 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
                 () => ssh.isConnected,
             ),
         );
+        const committed = () => lastCapture?.stored?.committedBytes;
         const details = () =>
             JSON.stringify({ phase, lastState, lastMessage, lastCapture, writes, channels, pumps });
         assert.equal(lastState, 'finished', details());
         assert.equal(completion, 'exit');
+        assert.equal(acknowledged, payloadBytes, details());
+        assert.equal(committed(), payloadBytes, details());
         await until(() => channels === 0 && pumps === 0);
         const gate = deferred();
         let entered = false;
@@ -180,12 +227,18 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         );
         assert.equal(writes, 3);
         assert.equal(lastState, 'finished', details());
+        assert.equal(completion, 'exit');
+        assert.equal(acknowledged, payloadBytes, details());
+        assert.equal(committed(), payloadBytes, details());
     } finally {
         ssh.disconnect();
-        await until(() => server.connectedSessions() === 0 && channels === 0 && pumps === 0);
-        await server.close();
-        peerClose.dispose();
-        releaseServer();
+        try {
+            await until(() => server.connectedSessions() === 0 && channels === 0 && pumps === 0);
+        } finally {
+            await server.close();
+            peerClose.dispose();
+            releaseServer();
+        }
         assert.equal(ssh.isConnected, false);
     }
 }
