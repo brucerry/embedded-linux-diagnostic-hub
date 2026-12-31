@@ -2,7 +2,7 @@ name: Replay the staged Mac installer evidence and observe both GC workloads
 
 on:
     push:
-        branches: [ci/v060-macos-artifact-workload-b497040]
+        branches: [ci/v060-macos-artifact-workload-b497040-retake]
 
 permissions:
     actions: read
@@ -33,7 +33,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 2
+                  fetch-depth: 3
                   persist-credentials: false
             - uses: actions/setup-node@v7
               with:
@@ -42,8 +42,8 @@ jobs:
             - name: Bind the observer to the exact freeze and runner architecture
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD^)" = "$SOURCE"
-                  test "$(git rev-parse 'HEAD^^{tree}')" = "$TREE"
+                  test "$(git rev-parse HEAD^^)" = "$SOURCE"
+                  test "$(git rev-parse 'HEAD^^^{tree}')" = "$TREE"
                   test "$(node -p process.arch)" = "$HUB_MAC_ARCH"
                   test -z "$(git status --porcelain --untracked-files=all)"
                   npm ci --ignore-scripts --no-audit --no-fund
