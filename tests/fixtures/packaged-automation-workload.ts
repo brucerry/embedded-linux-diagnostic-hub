@@ -42,8 +42,8 @@ export async function exercisePackagedAutomation(
     await stages.getByRole('button', { name: /Review/ }).click();
     const before = calls();
     await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+    await expect.poll(calls, { timeout: 12000 }).toBe(before + 1);
     await expect(flow.getByRole('status').filter({ hasText: 'Flow finished' })).toBeVisible();
-    assert.equal(calls(), before + 1);
     const results = flow.locator('[aria-label="Stored SSH captures"]');
     await expect(results.getByRole('heading', { name: 'Stored SSH results' })).toBeVisible();
     await expect(results.getByRole('row').filter({ hasText: name })).toBeVisible();
