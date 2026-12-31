@@ -1,0 +1,52 @@
+--- a/scripts/ci/linux-managed-appimage-diagnostic.py
++++ b/scripts/ci/linux-managed-appimage-diagnostic.py
+@@ -221,10 +221,14 @@
+     confirmed = False
+     exit_code = None
+     cut = None
++    progress_observed = False
+     try:
+         while time.monotonic() < deadline:
+             if interrupt and confirmed and cut is None:
+-                cut = interrupt_deleting_session(home, source, envelope, child)
++                progress = removal_progress(home, allow_initial_empty=not progress_observed)
++                if progress is not None:
++                    progress_observed = True
++                    cut = interrupt_deleting_session(home, source, envelope, child, progress)
+             if not select.select([master], [], [], 0.005 if interrupt and confirmed else 0.05)[0]:
+                 continue
+             try:
+@@ -301,7 +305,7 @@
+     return home / ('.DiagnosticHub-maintenance-' + hashlib.sha256(os.fsencode(root)).hexdigest()[:20])
+
+
+-def removal_progress(home):
++def removal_progress(home, *, allow_initial_empty=False):
+     state = Path(f'{maintenance(home)}-uninstall') / 'state.json'
+     try:
+         require(state.parent.resolve(strict=True) == state.parent, 'Unsafe removal state directory')
+@@ -311,7 +315,11 @@
+     with os.fdopen(fd, 'rb') as reader:
+         row = os.fstat(reader.fileno())
+         require(stat.S_ISREG(row.st_mode) and row.st_uid == os.getuid() and row.st_nlink == 1 and
+-                0 < row.st_size <= 8192 and not row.st_mode & 0o077, 'Unsafe removal state file')
++                row.st_size <= 8192 and not row.st_mode & 0o077, 'Unsafe removal state file')
++        # Exclusive creation exposes an empty private descriptor before the first cursor is written.
++        if allow_initial_empty and row.st_size == 0 and stat.S_IMODE(row.st_mode) == 0o600:
++            return None
++        require(row.st_size > 0, 'Unsafe removal state file')
+         data = reader.read(8193)
+         after = os.fstat(reader.fileno())
+     try:
+@@ -333,9 +341,8 @@
+     return read_json(snapshot, 4 * 1024**2)[1]
+
+
+-def interrupt_deleting_session(home, source, envelope, child):
+-    progress = removal_progress(home)
+-    if not progress or progress['phase'] != 'deleting':
++def interrupt_deleting_session(home, source, envelope, child, progress):
++    if progress['phase'] != 'deleting':
+         return None
+     require(not os.path.lexists(home / 'installed'), 'Removal journal advanced while root remained active')
+     snapshot = removal_snapshot(home)
