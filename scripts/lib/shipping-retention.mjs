@@ -9,6 +9,7 @@ export function retainInProduct(_electron, { control, chunkMiB, release }) {
         if (!blocks.length) throw Error('Missing negative-control allocation.');
         const count = blocks.length;
         delete globalThis[key];
+        if (Object.hasOwn(globalThis, key)) throw Error('Retention control owner still reachable.');
         return count;
     }
     if (blocks.length + chunkMiB > 384) throw Error('Control memory bound exceeded.');
@@ -35,6 +36,7 @@ export function retainInRenderer({ control, chunkMiB, release }) {
         if (!blocks.length) throw Error('Missing negative-control allocation.');
         const count = blocks.length;
         delete globalThis[key];
+        if (Object.hasOwn(globalThis, key)) throw Error('Retention control owner still reachable.');
         return count;
     }
     if (blocks.length + chunkMiB > 384) throw Error('Control memory bound exceeded.');

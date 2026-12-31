@@ -60,6 +60,7 @@ for (const observer of purpose === 'calibration' ? ['250ms', 'disabled'] : ['250
                 purpose === 'enforcement' ? await readFile(process.env.HUB_SHIPPING_POLICY) : null,
             );
             assert.deepEqual(negative.context, result.context);
+            assert.deepEqual(negative.binding.hardware, result.binding.hardware);
             assert.ok(!seen.has(negative.cl.job.nonce));
             seen.add(negative.cl.job.nonce);
             console.log(

@@ -1,3 +1,4 @@
+import { checkProductCensus } from './shipping-census.mjs';
 import assert from 'node:assert/strict';
 import { ownerCounts, boundedControls } from './shipping-sensitivity.mjs';
 import { validateProcessSample } from './memory-assessment.mjs';
@@ -156,6 +157,7 @@ export function checkQuiescence(q, row, binding, initial) {
     const native = !!host.desktop;
     const forced = mode === 'forced';
     const engine = kind === 'gateway' ? 'chromium' : kind;
+    checkProductCensus(q.census, binding, row.processes);
     const facts = checkRenderer(q.owners, native, initial);
     boundedControls(ownerCounts(q.owners, q.service.native));
     checkService(q.service, binding);
@@ -180,7 +182,18 @@ export function checkQuiescence(q, row, binding, initial) {
             q.disk.precision,
             'browser origin estimate, includes intentional caches; not exact physical allocation',
         );
-    if (!native) {
+    if (native) {
+        const p = row.processes.find((v) => v.role === 'electron-main');
+        assert.equal(q.electron.pid, p.pid);
+        assert.equal(p.arrayBuffersBytes, null);
+        for (const record of [q.electron.before, q.electron.after]) {
+            assert.equal(record.arrayBuffers, 0);
+            for (const field of ['heapUsed', 'external', 'rss', 'heapTotal'])
+                count(record[field], 1);
+        }
+        assert.equal(p.externalBytes, q.electron.after.external);
+        assert.equal(p.heapUsedBytes, q.electron.after.heapUsed);
+    } else {
         const sample = row.processes.find((x) => x.role === 'gateway');
         const memory = q.service.gateway.observed.memory;
         for (const metric of ['heapUsed', 'external', 'arrayBuffers'])

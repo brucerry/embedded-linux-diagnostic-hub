@@ -233,6 +233,11 @@ export async function buildCalibration(input, source, read) {
             );
             row[observer === '250ms' ? 'sampled' : 'disabled'] = result;
         }
+        assert.deepEqual(
+            row.sampled.hardware,
+            row.disabled.hardware,
+            'Calibration partners ran on different CPUs or memory.',
+        );
         checkHostedJob(job, selection, pair, row.sampled.totalMs + row.disabled.totalMs);
         rows.push(row);
     }
@@ -244,6 +249,12 @@ export async function buildCalibration(input, source, read) {
         selection,
         source,
         contexts,
+        hardwareScope: {
+            runner: runnerFor(kind),
+            system: contexts['250ms'].system,
+            matching:
+                'Same GitHub-hosted runner label, architecture, OS and image revision, logical CPU count, and physical memory rounded to GiB. Exact model and byte counts are recorded for review, including the final enforcement VM.',
+        },
         rows,
         reviewed: false,
         releaseAcceptance: false,
@@ -358,6 +369,8 @@ export async function consumeUnit(input, source, read) {
         report.contexts['250ms'],
         'Runtime profile mismatch in enforcement',
     );
+    assert.equal(report.hardwareScope.runner, runnerFor(selection.kind));
+    assert.deepEqual(report.hardwareScope.system, replay.context.system);
     const controls = [];
     const seen = new Set([
         replay.cl.job.nonce,
@@ -386,6 +399,7 @@ export async function consumeUnit(input, source, read) {
         last = negative.cl.completedMs;
         total += negative.receipt.totalMs;
         assert.deepEqual(negative.context, replay.context);
+        assert.deepEqual(negative.binding.hardware, replay.binding.hardware);
         controls.push({ nonce, timeline: negative.cl.timeline, detector: negative.control });
     }
     checkHostedJob(job, selection, null, total);

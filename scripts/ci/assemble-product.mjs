@@ -28,8 +28,10 @@ import {
     productSelection,
     receiptDirectory,
     buildProductProof,
+    acceptProductResult,
 } from '../lib/shipping-product.mjs';
 import { producerFiles, hashFile, verifyProducerEvidence } from '../lib/staged-artifact-gate.mjs';
+import { heldArchive } from './shipping-archives.mjs';
 import { liveJobs } from './shipping-service.mjs';
 
 const {
@@ -71,6 +73,7 @@ async function select(scope) {
 function rawReader(raw, service, selection) {
     const { kind, mode } = selection;
     const reviewed = label(kind, mode);
+    let active, archive;
     return async (file, limit) => {
         if (['approval.json', 'review-input.json', 'policy.json'].includes(file))
             return raw(reviewed + '/' + file, limit);
@@ -83,14 +86,15 @@ function rawReader(raw, service, selection) {
         const key = parts.slice(enforcement ? 1 : 2).join('/');
         if (key === 'job.json') {
             const job = service.read(kind, mode, pair);
-            const collection = canonicalInput(await raw(base + '/hosted.json', 16384));
+            assert.equal(job.artifact.name, base);
+            archive = await heldArchive(raw, job.artifact, parts[0]);
+            active = base;
+            const collection = canonicalInput(await archive('hosted.json', 16384));
             assert.deepEqual(collection, expectedHost(job, selection, pair));
             return canonicalRecord(job);
         }
-        return raw(
-            base + '/' + (enforcement && !key.startsWith('controls/') ? '250ms/' : '') + key,
-            limit,
-        );
+        assert.equal(base, active);
+        return archive((enforcement && !key.startsWith('controls/') ? '250ms/' : '') + key, limit);
     };
 }
 if (command === 'plan') {
@@ -127,15 +131,18 @@ if (command === 'plan') {
                 receiptDirectory(k, m),
                 rawReader(raw, service, unitSelection(productSelection(selected, k, m))),
             );
+    let webArchive, webJob;
+    if (scope === 'web') {
+        const identity = canonicalInput(
+            await raw('shipping-web-build/web-startup-selection.json', 16384),
+        );
+        webJob = service.web(identity.observer.jobId);
+        webArchive = await heldArchive(raw, webJob.artifact, 'web');
+    }
     const take = async (file, limit) => {
         if (scope === 'web' && file.startsWith('web/')) {
-            if (file === 'web/hosted-job.json') {
-                const selection = canonicalInput(
-                    await raw('shipping-web-build/web-startup-selection.json', 16384),
-                );
-                return canonicalRecord(service.web(selection.observer.jobId));
-            }
-            return raw('shipping-web-build/' + file.slice(4), limit);
+            if (file === 'web/hosted-job.json') return canonicalRecord(webJob);
+            return webArchive(file.slice(4), limit);
         }
         for (const [prefix, reader] of mapped)
             if (file.startsWith(prefix)) return reader(file.slice(prefix.length), limit);
@@ -153,14 +160,29 @@ if (command === 'plan') {
         },
         retain,
     );
-    await retain(lane + '.json', canonicalRecord(proof));
-    await verifyProducerEvidence(sealed, proof, selected);
+    await write('validation/product-review', lane + '.json', canonicalRecord(proof));
     console.log(
         JSON.stringify({
             scope,
             units: proof.shipping.units.length,
             receipt: reviewSubject(canonicalRecord(proof)),
         }),
+    );
+} else if (command === 'finalize') {
+    const scope = productScopes.find((x) => productLane(x) === lane);
+    assert.ok(scope);
+    const proof = canonicalInput(
+        await readBoundedReceiptBytes('validation/product-review/' + lane + '.json', 1024 ** 2),
+    );
+    const review = canonicalInput(await readBoundedReceiptBytes('validation/result.json', 16384));
+    const receipt = acceptProductResult(proof, review);
+    await verifyProducerEvidence(sealed, receipt, {
+        ...(await select(scope)),
+        service: liveJobs(context),
+    });
+    await write(sealed, lane + '.json', canonicalRecord(receipt));
+    console.log(
+        JSON.stringify({ scope, result: reviewSubject(canonicalRecord(receipt)), reviewed: true }),
     );
 } else {
     assert.ok(shippingKinds.includes(kind) && modeNames.includes(mode));
