@@ -1,0 +1,53 @@
+name: Check the scale workload and deadline on Ubuntu before calibration
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-scaleprobe-*
+permissions:
+    contents: read
+    actions: read
+env:
+    HUB_CANDIDATE: ${{ github.sha }}
+jobs:
+    scale:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 24
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Confirm the profile identity and runtime deadline before collection
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=scale --out=validation/memory/trial-identity.json
+                  node -e "const v=require('./validation/memory/trial-identity.json');require('node:assert').strictEqual(v.config.contract.protocol.totalChildMs,900000)"
+            - name: Collect one nonqualifying 64 MiB diagnostic
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  node scripts/memory-runtime.mjs --entry=fast --profile=scale --diagnostic=1 --out=validation/memory/trial-scale
+              timeout-minutes: 18
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: scale-diagnostic-${{ github.run_id }}
+                  path: validation/memory/
+                  if-no-files-found: error
+                  retention-days: 14
