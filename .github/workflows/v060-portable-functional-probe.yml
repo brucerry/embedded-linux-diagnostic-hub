@@ -1,0 +1,70 @@
+name: Retest the owned Windows portable runtime and shipped workflows
+
+on:
+    push:
+        branches: [ci/v060-portable-functional-probe]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    probe:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-python@v6
+              with:
+                  python-version: '3.12'
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Verify the candidate observer and rehash the previous portable package
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 4082be3fb9d5b53592fc89383094ac021eb1c80d
+                  python -I -B scripts/ci/read-frozen-staged-input.py win32-x64 "$RUNNER_TEMP/staged-input.json" release
+            - run: npm ci --ignore-scripts
+            - name: Prepare a physical private Windows profile base
+              shell: pwsh
+              run: |
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - name: Observe the stock wrapper and sandboxed child
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_STAGED_ASSET: Diagnostic-Hub.exe
+                  HUB_STAGED_IDENTITY: ${{ runner.temp }}/portable-runtime.json
+              run: node --import tsx tests/staged-artifact-native.mts
+            - name: Exercise SSH, trust, reports, updates and native windows on the stock wrapper
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_TEST_WINDOWS_PORTABLE: '1'
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              run: node --import tsx tests/desktop-smoke.ts
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: win32-stock-portable-functional-retake
+                  path: |
+                      ${{ runner.temp }}/staged-input.json
+                      ${{ runner.temp }}/portable-runtime.json
+                      test-results/native-window-*-state.json
+                  if-no-files-found: warn
+                  retention-days: 14
