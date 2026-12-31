@@ -1,0 +1,16 @@
+name: Verify Windows packaging and product functions without publication
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-wincheck-*
+permissions:
+    contents: read
+    actions: read
+jobs:
+    windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        uses: ./.github/workflows/windows-portable.yml
