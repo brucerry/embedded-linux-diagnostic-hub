@@ -99,6 +99,10 @@ def observe_namespace(argv, *, evidence_seconds=NS_LIMIT_SECONDS):
             if is_empty:
                 empty += 1
                 if empty == 2:
+                    print('WEB_PID1_EMPTY=' + json.dumps({
+                        'directStatus': os.waitstatus_to_exitcode(worker_status),
+                        'adopted': reaped, 'invalid': invalid,
+                        'late': deadline_missed}, separators=(',', ':')), flush=True)
                     require(not deadline_missed and not invalid)
                     require(os.WIFEXITED(worker_status) and os.WEXITSTATUS(worker_status) == 0)
                     require(reaped['signalled'] == 0 and reaped['nonzero'] == 0)
@@ -142,6 +146,7 @@ def main():
     require(engine in ENGINES)
     require(re.fullmatch(r'validation/(?:[A-Za-z0-9][A-Za-z0-9_-]{0,99}/)?web-startup-selection\.json', selection))
     child_script = str(root / 'scripts/ci/observe-final-web-linux-retirement.mjs')
+    print('WEB_PID1_ENGINE=' + engine, flush=True)
     witness = observe_namespace([node, child_script, engine, selection, '--pid1-reaper-child'])
     output = root / Path(selection).parent
     require(output.resolve(strict=True) == output)
@@ -172,6 +177,13 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (OSError, RuntimeError, AssertionError, KeyError, ValueError):
-        print('WEB_PID1_RETIREMENT=bounded-witness-refused', file=sys.stderr)
+    except (OSError, RuntimeError, AssertionError, KeyError, ValueError) as error:
+        # No paths, exception messages, process arguments or environment in public logs.
+        frame = error.__traceback__
+        lines = []
+        while frame and len(lines) < 10:
+            lines.append(frame.tb_lineno)
+            frame = frame.tb_next
+        print('WEB_PID1_RETIREMENT=bounded-witness-refused',
+              type(error).__name__, lines, file=sys.stderr)
         sys.exit(1)
