@@ -349,7 +349,7 @@ export function validateInstallerReceipt(receipt, expected) {
         receipt.cases,
         offlineOptional ? cases.filter((id) => id !== offlineCase) : cases,
     );
-    validateInstallerReferences(receipt);
+    validateInstallerReferences(receipt, expected);
     assert.ok(
         receipt.review &&
             typeof receipt.review.reviewer === 'string' &&

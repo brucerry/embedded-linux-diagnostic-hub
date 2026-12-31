@@ -150,6 +150,36 @@ test('a single log or semantic observation cannot be assigned to two installer c
         assert.throws(() => validateInstallerReceipt(f.receipt, f.expected));
     }
 });
+test('only the exact staged Mac build-info can be retained by the two bound cases', () => {
+    const f = installerMemoryFixture('darwin-x64');
+    const name = 'macos-build-info-x64.json';
+    const descriptor = f.expected.artifacts.find((entry: { name: string }) => entry.name === name);
+    assert.ok(descriptor);
+    const { bytes, sha256 } = descriptor;
+    const find = (id: string) => {
+        const item = f.receipt.cases.find((row) => row.id === id);
+        assert.ok(item);
+        return item;
+    };
+    const interruption = find('macos-bundle:interrupted-recovery');
+    const recoveryPath = 'interrupted-recovery/native-activation/' + name;
+    const offlinePath = 'evidence/' + name;
+    find(offline).evidence.push({ path: offlinePath, bytes, sha256 });
+    interruption.evidence.push({ path: recoveryPath, bytes, sha256 });
+    assert.doesNotThrow(() => validateInstallerReceipt(f.receipt, f.expected));
+
+    for (const ref of [
+        { path: offlinePath, bytes, sha256 },
+        { path: recoveryPath, bytes: bytes + 1, sha256 },
+        { path: 'evidence/shared-case-output.json', bytes, sha256 },
+    ]) {
+        interruption.evidence[interruption.evidence.length - 1] = ref;
+        assert.throws(() => validateInstallerReceipt(f.receipt, f.expected), /must not reuse/);
+    }
+    interruption.evidence[interruption.evidence.length - 1] = { path: recoveryPath, bytes, sha256 };
+    find('macos-bundle:repair').evidence.push({ path: 'evidence/repair-copy.json', bytes, sha256 });
+    assert.throws(() => validateInstallerReceipt(f.receipt, f.expected), /must not reuse/);
+});
 test('expected run and package binding is snapshotted before asynchronous readback', async () => {
     const f = installerMemoryFixture();
     const first = f.expected.runId;
