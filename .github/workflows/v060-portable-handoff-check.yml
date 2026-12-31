@@ -1,0 +1,104 @@
+name: Diagnose Windows portable update startup on the inventoried executable
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-handoff-6c5c65c
+permissions:
+    contents: read
+    actions: read
+env:
+    CANDIDATE: 6c5c65c28b542e487ed833b585f0aa84ee9ba40b
+jobs:
+    diagnostic:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 43
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: '18348839570'
+                  path: release
+                  merge-multiple: true
+                  github-token: ${{ github.token }}
+                  run-id: 53013627644
+            - name: Hash the independently inventoried diagnostic executable
+              shell: pwsh
+              run: |-
+                  $w = (Get-FileHash -Algorithm SHA256 release/Diagnostic-Hub.exe).Hash.ToLowerInvariant()
+                  if ($w -cne '23245fe5dd3121982d7e9933813dcc4441bdfab04c5c9973e25600ecd1d112bc') { throw 'Portable bytes differ' }
+                  Write-Host 'Verified original Windows portable carrier'
+            - run: npm run build
+            - name: Build the isolated future version fixture once
+              run: node scripts/build-update-fixture.mjs
+            - name: Prepare diagnostic test copies with fixed exception categories only
+              shell: bash
+              run: |-
+                  set -eu
+                  python -I -B - <<'PY'
+                  from pathlib import Path
+                  def copy(source,find,replace):
+                      data=Path('tests/'+source+'.ts').read_text(encoding='utf8')
+                      assert data.count(find)==1
+                      with Path('tests/'+source+'-diagnostic.ts').open('x',encoding='utf8') as out:out.write(data.replace(find,replace))
+                  key='const reason = value.result.exceptionDetails.exception?.description;'
+                  copy('windows-portable-inspector',key,key+'''
+                                      const stageName = expression.includes('typeof require')?'readiness':expression.includes('version: app.getVersion')?'identity':'later';
+                                      const fault=typeof reason!=='string'?'no-description':
+                                         reason.includes('Cannot find module')?'module-load':
+                                         reason.includes('before initialization')?'not-initialized':
+                                         reason.includes('isReady is not a function')?'isready-not-available':
+                                         reason.includes('is not ready')?'not-ready':
+                                         reason.includes('Cannot read properties of undefined')?'undefined-property':
+                                         reason.includes('Cannot read properties of null')?'null-property':
+                                         reason.includes('require is not defined')?'no-require':
+                                         reason.includes('is not a function')?'unavailable-function':
+                                         reason.startsWith('TypeError')?'type':
+                                         reason.startsWith('ReferenceError')?'reference':
+                                         reason.startsWith('SyntaxError')?'syntax':
+                                         reason.startsWith('Error:')?'other-error':'other';
+                                      console.log('HANDOFF_DIAGNOSTIC '+stageName+' '+fault);
+                  ''')
+                  copy('windows-update-handoff-smoke',"'./windows-portable-inspector'","'./windows-portable-inspector-diagnostic'")
+                  PY
+                  git diff --exit-code
+            - name: Exercise six fresh update handoffs and stop at the first failure
+              shell: pwsh
+              run: |-
+                  $ErrorActionPreference = 'Stop'
+                  foreach ($trial in 1..6) {
+                      Write-Host "Independent handoff diagnostic $trial"
+                      $env:HUB_FEATURE_EVIDENCE = "validation/handoffs/trial-$trial"
+                      node --import tsx tests/windows-update-handoff-smoke-diagnostic.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+                  git diff --exit-code
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: portable-handoff-diagnostics
+                  path: validation/handoffs/
+                  if-no-files-found: warn
+                  retention-days: 14
