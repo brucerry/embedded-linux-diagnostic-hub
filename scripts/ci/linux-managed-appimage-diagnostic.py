@@ -27,6 +27,7 @@ import uuid
 APPIMAGE = 'Diagnostic-Hub-linux-x64.AppImage'
 ARCHIVE = 'Diagnostic-Hub-linux-x64.tar.gz'
 APP_DIR = 'Diagnostic-Hub-linux-x64'
+RUNTIME_FILES = ('diagnostic-hub', 'resources/app.asar')
 LAUNCHER = 'launch-diagnostic-hub'
 RECORD = '.diagnostic-hub-installation.json'
 MANIFEST = '.diagnostic-hub-release.json'
@@ -221,10 +222,14 @@ def run_setup(home, source, operation, label, evidence, busy=False, interrupt=Fa
     confirmed = False
     exit_code = None
     cut = None
+    progress_observed = False
     try:
         while time.monotonic() < deadline:
             if interrupt and confirmed and cut is None:
-                cut = interrupt_deleting_session(home, source, envelope, child)
+                progress = removal_progress(home, allow_initial_empty=not progress_observed)
+                if progress is not None:
+                    progress_observed = True
+                    cut = interrupt_deleting_session(home, source, envelope, child, progress)
             if not select.select([master], [], [], 0.005 if interrupt and confirmed else 0.05)[0]:
                 continue
             try:
@@ -301,7 +306,7 @@ def maintenance(home):
     return home / ('.DiagnosticHub-maintenance-' + hashlib.sha256(os.fsencode(root)).hexdigest()[:20])
 
 
-def removal_progress(home):
+def removal_progress(home, *, allow_initial_empty=False):
     state = Path(f'{maintenance(home)}-uninstall') / 'state.json'
     try:
         require(state.parent.resolve(strict=True) == state.parent, 'Unsafe removal state directory')
@@ -311,7 +316,11 @@ def removal_progress(home):
     with os.fdopen(fd, 'rb') as reader:
         row = os.fstat(reader.fileno())
         require(stat.S_ISREG(row.st_mode) and row.st_uid == os.getuid() and row.st_nlink == 1 and
-                0 < row.st_size <= 8192 and not row.st_mode & 0o077, 'Unsafe removal state file')
+                row.st_size <= 8192 and not row.st_mode & 0o077, 'Unsafe removal state file')
+        # Exclusive creation exposes an empty private descriptor before the first cursor is written.
+        if allow_initial_empty and row.st_size == 0 and stat.S_IMODE(row.st_mode) == 0o600:
+            return None
+        require(row.st_size > 0, 'Unsafe removal state file')
         data = reader.read(8193)
         after = os.fstat(reader.fileno())
     try:
@@ -333,9 +342,8 @@ def removal_snapshot(home):
     return read_json(snapshot, 4 * 1024**2)[1]
 
 
-def interrupt_deleting_session(home, source, envelope, child):
-    progress = removal_progress(home)
-    if not progress or progress['phase'] != 'deleting':
+def interrupt_deleting_session(home, source, envelope, child, progress):
+    if progress['phase'] != 'deleting':
         return None
     require(not os.path.lexists(home / 'installed'), 'Removal journal advanced while root remained active')
     snapshot = removal_snapshot(home)
@@ -520,6 +528,38 @@ def process_info(pid):
             'dev': str(exe.st_dev), 'ino': str(exe.st_ino)}
 
 
+def match_live_runtime(home, source, window):
+    image = home / 'installed' / APPIMAGE
+    outer = observed(image, uid=os.getuid())[0]
+    require(bytes_identity(outer) == source.files[APPIMAGE] and
+            all(outer[key] == window['outer'][key] for key in ('dev', 'ino')),
+            'Live AppImage is not the exact selected package')
+    # Extract a separate verified copy of the immutable installed image. This
+    # independently identifies the expected runtime before reading live inodes.
+    reference = source.root / 'runtime-reference'
+    reference.mkdir(mode=0o700)
+    archive = reference / APPIMAGE
+    shutil.copyfile(image, archive, follow_symlinks=False)
+    archive.chmod(0o700)
+    require(bytes_identity(observed(archive, uid=os.getuid())[0]) == source.files[APPIMAGE],
+            'Independent AppImage extraction input differs')
+    subprocess.run([archive, '--appimage-extract'], cwd=reference, env=environment(home),
+                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   check=True, timeout=120)
+    unpacked = reference / 'squashfs-root'
+    expected = {leaf: bytes_identity(observed(unpacked / leaf, uid=os.getuid())[0])
+                for leaf in RUNTIME_FILES}
+    runtime = Path(window['main']['exe']).parent
+    actual = {leaf: observed(runtime / leaf, uid=os.getuid())[0] for leaf in RUNTIME_FILES}
+    require({leaf: bytes_identity(row) for leaf, row in actual.items()} == expected and
+            all(actual['diagnostic-hub'][key] == window['main'][key] for key in ('dev', 'ino')) and
+            process_info(window['main']['pid']) == window['main'] and
+            process_info(window['outer']['pid']) == window['outer'] and observed(image)[0] == outer and
+            bytes_identity(observed(archive)[0]) == source.files[APPIMAGE],
+            'The live Electron executable or ASAR differs from the selected AppImage')
+    return {'appimage': outer, 'extractedIndependentReference': expected, 'liveFiles': actual}
+
+
 def window_identity(home, live, installation, display):
     env = environment(home, desktop=True)
     expected_class = re.escape(f'diagnostic-hub-{installation}')
@@ -593,10 +633,28 @@ def wait_for_group_exit(pid, timeout=10):
     return False
 
 
-def launch_and_refuse(home, source, installed, evidence):
+def observe_empty_process_namespace():
+    require(os.getpid() == 1 and os.readlink('/proc/1/ns/pid') == os.readlink('/proc/self/ns/pid'),
+            'Require the diagnostic observer as the fresh PID namespace init')
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        try:
+            while os.waitpid(-1, os.WNOHANG)[0]:
+                pass
+        except ChildProcessError:
+            pass
+        remaining = sorted(int(path.name) for path in Path('/proc').iterdir() if path.name.isdecimal())
+        if remaining == [1]:
+            return {'onlyObserverPID': 1, 'remainingDescendants': 0, 'forcedCleanup': False}
+        time.sleep(0.05)
+    raise RuntimeError('A process remained in the private fixture PID namespace')
+
+
+def launch_and_close(home, source, installed, evidence, *, require_fresh):
     root = home / 'installed'
     installation = installed['installationId']
-    require(not profile(home, installation).exists(), 'Install already created the expected profile')
+    require(profile(home, installation).exists() != require_fresh,
+            'Managed profile presence differed from the expected fixture state')
     display = Display()
     log = home.parent / 'evidence' / f'{home.name}-application.log'
     with log.open('xb') as output:
@@ -606,6 +664,7 @@ def launch_and_refuse(home, source, installed, evidence):
         try:
             window = window_identity(home, live, installation, display)
             evidence['window'] = window
+            evidence['exactRuntime'] = match_live_runtime(home, source, window)
             require({key: window['outer'][key] for key in ('dev', 'ino')} ==
                     {key: installed['payload'][APPIMAGE][key] for key in ('dev', 'ino')},
                     'Running outer AppImage inode changed from installed readback')
@@ -746,7 +805,9 @@ def run(args, receipt):
     run_setup(main, source, 'install', 'install', initial)
     initial['installed'] = before = current_payload(main, source)
     cases['launch'] = {}
-    launch_and_refuse(main, source, before, cases['launch'])
+    launch_and_close(main, source, before, cases['launch'], require_fresh=True)
+    if args.require_private_pid_namespace:
+        cases['launch']['privateNamespaceImmediatelyAfterClose'] = observe_empty_process_namespace()
     preservation = add_sentinels(main, before['installationId'])
     cases['repair'] = repair = {}
     run_setup(main, source, 'repair', 'repair', repair)
@@ -785,6 +846,9 @@ def run(args, receipt):
         run_setup(upgrade, successor, 'update', 'update', update)
         check_replacement(upgrade, predecessor, successor, predecessor_repair['active'], update, predecessor_repair)
         update['preservation'] = check_sentinels(preservation)
+        update['successorLaunch'] = {}
+        launch_and_close(upgrade, successor, update['active'], update['successorLaunch'], require_fresh=False)
+        update['preservationAfterLaunch'] = check_sentinels(preservation)
         remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:
         cases['distinctUpdate'] = {'status': 'skipped', 'reason': 'No separately built managed predecessor fixture supplied'}
@@ -830,6 +894,8 @@ def main():
     parser.add_argument('--predecessor-version')
     parser.add_argument('--interrupt-uninstall', action='store_true',
                         help='Cut an owned uninstall at observed durable deleting progress, then resume')
+    parser.add_argument('--require-private-pid-namespace', action='store_true',
+                        help='Verify no other process remains in the controlled namespace after normal closure')
     args = parser.parse_args()
     os.umask(0o077)
     inspect_host(args)
@@ -840,6 +906,7 @@ def main():
     report = evidence / 'managed-appimage-diagnostic.json'
     receipt = {'schemaVersion': 1, 'kind': 'linux-managed-appimage-native-lifecycle-diagnostic',
                'sourceCommit': args.source_sha, 'releaseAcceptance': False, 'status': 'incomplete',
+               'runId': os.environ.get('GITHUB_RUN_ID'), 'runAttempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
                'cases': {'interruptedRecovery': {'status': 'skipped',
                          'reason': '--interrupt-uninstall was not requested'}},
                'host': {'kernel': platform.release(), 'uid': os.getuid(),
@@ -847,7 +914,11 @@ def main():
                         'pidNamespace': os.readlink('/proc/self/ns/pid'),
                         'netNamespace': os.readlink('/proc/self/ns/net')}}
     try:
+        if args.require_private_pid_namespace:
+            receipt['host']['privateNamespaceBefore'] = observe_empty_process_namespace()
         run(args, receipt)
+        if args.require_private_pid_namespace:
+            receipt['host']['privateNamespaceAfter'] = observe_empty_process_namespace()
         receipt['status'] = 'diagnostic-complete'
     except Exception as error:
         receipt.update(status='diagnostic-failed', failure=f'{type(error).__name__}: {error}')
