@@ -844,9 +844,10 @@ test('actual Bash PTY handles continuations, subshells, loops and Ctrl+L cursor 
             '/tmp $ echo EDIT_ME',
         );
         await page.keyboard.press('Control+c');
+        // The edited line has the same prompt prefix until Bash processes the interrupt.
         await expect
             .poll(() => panel.locator('.xterm-cursor').locator('..').textContent())
-            .toMatch(/^\/tmp \$ /);
+            .toMatch(/^\/tmp \$ \s*$/);
         await enter("printf 'ROW_%s\\n' {1..80}");
         await expect(rows).toContainText('ROW_80');
         await page.keyboard.press('Control+l');
