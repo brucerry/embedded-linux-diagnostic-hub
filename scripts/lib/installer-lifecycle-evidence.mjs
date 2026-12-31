@@ -165,6 +165,30 @@ export function inspectInstallerCaseObservation(value, item, expected) {
         return 'macos-native-action-requires-complete-replay';
     }
     if (
+        expected.lane === 'win32-x64' &&
+        item.id.startsWith('windows-nsis:') &&
+        item.id !== WINDOWS_DISTINCT_UPDATE_CASE &&
+        item.id !== 'windows-nsis:offline-launch' &&
+        value.observation?.kind === 'windows-setup-action/v1'
+    ) {
+        keys(value.observation, ['kind', 'caseId', 'carrier', 'details']);
+        assert.equal(value.observation.caseId, item.id);
+        assert.match(value.observation.carrier, /^[1-9][0-9]{0,31}$/);
+        assert.ok(value.observation.details && Object.keys(value.observation.details).length > 0);
+        return 'windows-setup-action-requires-complete-replay';
+    }
+    if (
+        expected.lane === 'linux-x64' &&
+        item.id.startsWith('linux-appimage:') &&
+        value.observation?.kind === 'linux-managed-action/v1'
+    ) {
+        keys(value.observation, ['kind', 'caseId', 'source', 'details']);
+        assert.equal(value.observation.caseId, item.id);
+        assert.match(value.observation.source.sha256, hashPattern);
+        assert.ok(value.observation.details && Object.keys(value.observation.details).length > 0);
+        return 'linux-managed-action-requires-complete-replay';
+    }
+    if (
         expected.lane === 'linux-x64' &&
         Object.hasOwn(LINUX_FOLDER_CASES, item.id) &&
         value.observation?.kind === LINUX_FOLDER_CASES[item.id]

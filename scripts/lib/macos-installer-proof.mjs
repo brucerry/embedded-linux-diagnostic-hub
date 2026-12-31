@@ -41,7 +41,7 @@ export async function macRawReader(read) {
             const file = 'child-' + i + '.' + part;
             const ref = terminal.rows[i].streams[part];
             assert.equal(ref.path, file);
-            const bytes = ref.bytes === 0 ? Buffer.alloc(0) : await read('evidence/' + file, 65536);
+            const bytes = await read('evidence/' + file, ref.bytes === 0 ? 0 : 65536);
             streams[file] = bytes.toString('base64');
         }
     for (const name of ['repair', 'interrupted-recovery', 'profile-report-preservation'])

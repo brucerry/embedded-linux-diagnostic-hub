@@ -42,6 +42,15 @@ export async function installerReader(root) {
     return async (file, max = 128 * 1024) => {
         const selected = path.join(base, safeEvidencePath(file));
         assert.equal(await realpath(selected), selected, 'Aliased installer input.');
+        if (max === 0) {
+            // Zero is meaningful for a captured Mac helper stream only. Still require
+            // a real, unaliased empty file behind every such retained observation.
+            assert.match(file, /^evidence\/child-(?:[0-9]|1[0-7])\.(?:stdout|stderr)$/);
+            const { hashFile } = await import('./staged-artifact-gate.mjs');
+            const { bytes } = await hashFile(selected);
+            assert.equal(bytes, 0, 'Expected an empty native stream.');
+            return Buffer.alloc(0);
+        }
         return readBoundedReceiptBytes(selected, max);
     };
 }
@@ -139,6 +148,12 @@ export async function buildInstallerProof(expected, read) {
     let runtime;
     if (lane.platform === 'darwin')
         runtime = await (await import('./macos-installer-proof.mjs')).macInstallerProof(collect);
+    else if (lane.platform === 'linux')
+        runtime = await (await import('./linux-installer-proof.mjs')).linuxInstallerProof(collect);
+    else if (lane.platform === 'win32')
+        runtime = await (
+            await import('./windows-installer-proof.mjs')
+        ).windowsInstallerProof(collect);
     else throw Error('Installer lifecycle evidence blocked: missing native replay for ' + lane.id);
     validateCases(cases, required);
     assert.deepEqual(

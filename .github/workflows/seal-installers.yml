@@ -1,0 +1,126 @@
+name: Independently review and replay the native installers
+'on':
+    workflow_call: null
+permissions:
+    contents: write
+    actions: read
+jobs:
+    installer:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 145
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/tags/v0.6.0' && github.run_attempt == 1 &&
+            github.event.repository.private == false
+        strategy:
+            fail-fast: false
+            matrix:
+                lane:
+                    - win32-x64
+                    - linux-x64
+                    - darwin-x64
+                    - darwin-arm64
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+            - name: Read the exact private Mac packages from the staged draft
+              if: startsWith(matrix.lane, 'darwin-')
+              run: node scripts/release-draft.mjs download
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-busy
+                  path: raw-installer/busy
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-repair
+                  path: raw-installer/repair
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-recovery
+                  path: raw-installer/recovery
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-remove
+                  path: raw-installer/remove
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-update
+                  path: raw-installer/update
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-appimage
+                  path: raw-installer/appimage
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-folder
+                  path: raw-installer/folder
+            - if: matrix.lane == 'darwin-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: macos-installer-observation-x64
+                  path: raw-installer
+            - if: matrix.lane == 'darwin-arm64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: macos-installer-observation-arm64
+                  path: raw-installer
+            - name: Reconstruct and replay each native case from its original observations
+              shell: bash
+              run:
+                  node scripts/ci/assemble-installer.mjs prepare "$LANE" raw-installer
+                  review-installer
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: installer-review-${{ matrix.lane }}
+                  path: review-installer
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Verify an independent signature on the replay and the exact staged assets
+              shell: bash
+              run:
+                  node scripts/ci/receive-review.mjs installer "$LANE"
+                  review-installer/review-input.json approval.json
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Rehash, replay and seal independently approved installer evidence
+              shell: bash
+              run:
+                  node scripts/ci/assemble-installer.mjs seal "$LANE" review-installer
+                  sealed-installer approval.json
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: installer-qualification-${{ matrix.lane }}
+                  path: sealed-installer
+                  if-no-files-found: error
+                  retention-days: 30
