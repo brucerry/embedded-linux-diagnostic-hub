@@ -1,4 +1,5 @@
 import { shippingControls } from './shipping-controls';
+import { observeRetirement, retirementState, assertRetired } from './shipping-runner-retirement';
 /** Private Playwright init script. Executed only in isolated test profiles. Read the live
  * production React owners. Do not load a second App or replace any bytes of the shipped assets.
  * The serial adapter and held/quota repository controls are the existing synthetic test devices.
@@ -50,7 +51,9 @@ function install() {
         }
     };
     const native = () => Boolean(window.diagnosticHub);
-    let held: WeakRef<object> | undefined;
+    let held: ReturnType<typeof observeRetirement> | undefined;
+    let remountRequested = false;
+    const retired = new WeakSet<FlowRunner>();
     let Gateway: typeof import('../../src/services/GatewayClient').GatewayClient | undefined;
     function snapshot(requireFlow = true) {
         const element = document.getElementById('root') as any;
@@ -58,6 +61,7 @@ function install() {
         const keys = Object.keys(element).filter((k) => k.startsWith('__reactContainer$'));
         if (keys.length !== 1) throw Error('No unique mounted production renderer.');
         const root = element[keys[0]].stateNode.current;
+        let runner: FlowRunner | undefined;
         let flow = 0,
             app = 0,
             repositories = 0,
@@ -97,12 +101,8 @@ function install() {
                 }
                 if (props.clockAdmission && props.serial && Object.hasOwn(props, 'onSerial')) {
                     flow++;
-                    register('runner', ref(75).current, [
-                        'start',
-                        'cancel',
-                        'interrupt',
-                        'retryCleanup',
-                    ]);
+                    runner = ref(75).current;
+                    register('runner', runner, ['start', 'cancel', 'interrupt', 'retryCleanup']);
                     register('activity-release', ref(17).current, ['create', 'retryFailures']);
                     trackProductPageRefs(ref(56), ref(37), {
                         arming: ref(38),
@@ -138,7 +138,13 @@ function install() {
         visit(root);
         if (app !== 1 || flow > 1 || (requireFlow && flow !== 1))
             throw Error('Expected current stock App and Automation page: ' + [app, flow].join('/'));
-        return { appHooks, repositories, flow };
+        return { appHooks, repositories, flow, runner };
+    }
+    function mounted() {
+        const current = snapshot();
+        if (!current.runner || retired.has(current.runner))
+            throw Error('Missing or previously retired Automation runner.');
+        return { ...current, runner: current.runner };
     }
     const repository = () =>
         latest<CaptureRepository>(native() ? 'native-repository' : 'repository');
@@ -149,7 +155,8 @@ function install() {
         serial,
         faults: productFaults,
         bind() {
-            const { repositories } = snapshot();
+            if (held) throw Error('Automation remount has not been verified.');
+            const { repositories } = mounted();
             if (!repositories) throw Error('Real repository is not mounted.');
             return {
                 repositories,
@@ -218,7 +225,8 @@ function install() {
             return { ...s.current, isOwned: s.isOwned };
         },
         runnerState() {
-            const r = latest<FlowRunner>('runner');
+            if (held) return retirementState(held);
+            const { runner: r } = mounted();
             return { busy: r.busy, cleanupPending: r.cleanupPending };
         },
         ownership() {
@@ -231,12 +239,13 @@ function install() {
         },
         // Exercise the actual React AutomationPage unmount, including its cleanup effect.
         // Only change the application's own 'automationSeen' state, never unhook a resource.
-        unmount() {
-            const { appHooks } = snapshot();
+        unmount(phase: 'serial' | 'viewer' = 'viewer') {
+            const { appHooks, runner } = mounted();
             const hook = appHooks[2];
             if (hook.memoizedState !== true || typeof hook.queue?.dispatch !== 'function' || held)
                 throw Error('Automation state is not mounted');
-            held = new WeakRef(latest<object>('runner'));
+            held = observeRetirement(runner, phase);
+            retired.add(runner);
             hook.queue.dispatch(false);
             // The device session lives in App above AutomationPage. Exercise its real pagehide handler too.
             window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
@@ -244,14 +253,17 @@ function install() {
         mount() {
             const { flow, appHooks } = snapshot(false);
             const hook = appHooks[2];
-            if (flow !== 0 || hook.memoizedState !== false || !held)
-                throw Error('Automation still mounted');
+            if (flow !== 0 || hook.memoizedState !== false || !held || remountRequested)
+                throw Error('Automation still mounted or remount already requested.');
+            assertRetired(held);
+            remountRequested = true;
             hook.queue.dispatch(true);
         },
         verifyRemount() {
-            snapshot();
-            if (!held || held.deref() === latest<object>('runner'))
-                throw Error('Automation was not remounted.');
+            if (!held || !remountRequested) throw Error('Automation remount was not requested.');
+            assertRetired(held);
+            mounted();
+            remountRequested = false;
             held = undefined;
             return true;
         },

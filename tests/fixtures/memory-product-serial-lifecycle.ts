@@ -44,7 +44,7 @@ type Api = {
     runnerState(): { busy: boolean; cleanupPending: boolean };
     catalog(): Promise<Row[]>;
     readSummary(id: string): Promise<Read>;
-    unmount(): void;
+    unmount(phase: 'serial'): void;
     mount(): void;
 };
 export type ProductSerialLifecycleCase =
@@ -505,7 +505,7 @@ export async function exerciseProductSerialLifecycle(
             await prepare(page, command);
             const run = await begin(page, command);
             await page.evaluate(() =>
-                (window as unknown as { memoryProduct: Api }).memoryProduct.unmount(),
+                (window as unknown as { memoryProduct: Api }).memoryProduct.unmount('serial'),
             );
             await closed(page);
             const proof = await evidence(page, run, 'cancelled');
