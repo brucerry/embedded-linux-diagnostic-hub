@@ -272,6 +272,8 @@ jobs:
                   pattern: artifact-qualification-${{ matrix.lane }}
                   merge-multiple: true
                   path: validation/products
+            - name: Build the source reference for the installed Mac bundle comparison
+              run: npm run build
             - name: Run exact staged package, runtime and installer gates
               run: node scripts/staged-artifact-gate.mjs consume ${{ matrix.lane }}
             - name: Retain source/artifact/runtime-bound receipts and failure evidence only

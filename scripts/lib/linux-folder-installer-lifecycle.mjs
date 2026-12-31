@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { inspectLinuxFolderUpdate } from './linux-folder-update-evidence.mjs';
 export const LINUX_FOLDER_CASES = Object.freeze({
     'linux-folder:install': 'linux-native-folder-install/v1',
     'linux-folder:offline-launch': 'linux-native-folder-offline-launch/v1',
     'linux-folder:busy-refusal': 'linux-native-folder-busy-refusal/v1',
     'linux-folder:repair': 'linux-native-folder-pristine-repair/v1',
+    'linux-folder:update-distinct-version': 'linux-native-folder-distinct-update/v1',
     'linux-folder:interrupted-recovery': 'linux-native-folder-uninstall-recovery/v1',
     'linux-folder:profile-report-preservation':
         'linux-native-folder-profile-report-preservation/v1',
@@ -33,6 +35,48 @@ function installedProcess(process) {
     assert.ok(Number.isSafeInteger(process.uid) && process.uid > 0);
     assert.match(process.startTicks, /^[1-9][0-9]{0,19}$/);
     assert.equal(process.ownedExecutable, true);
+}
+function inspectOfflineLaunch(effect, version) {
+    keys(effect, [
+        'exitCode',
+        'signal',
+        'networkInterfaces',
+        'packaged',
+        'version',
+        'windowVisible',
+        'disconnected',
+        'process',
+        'rendererSandbox',
+        'payload',
+        'postCloseInventoryClear',
+    ]);
+    assert.equal(effect.exitCode, 0);
+    assert.equal(effect.signal, null);
+    assert.deepEqual(effect.networkInterfaces, ['lo']);
+    assert.equal(effect.packaged, true);
+    assert.equal(effect.version, version);
+    assert.equal(effect.windowVisible, true);
+    assert.equal(effect.disconnected, true);
+    installedProcess(effect.process);
+    keys(effect.rendererSandbox, ['pid', 'noNewPrivs', 'seccomp']);
+    assert.ok(
+        Number.isSafeInteger(effect.rendererSandbox.pid) &&
+            effect.rendererSandbox.pid > 0 &&
+            effect.rendererSandbox.pid !== effect.process.pid,
+    );
+    assert.equal(effect.rendererSandbox.noNewPrivs, 1);
+    assert.equal(effect.rendererSandbox.seccomp, 2);
+    keys(effect.payload, [
+        'installedExecutable',
+        'envelopeExecutable',
+        'installedAsar',
+        'envelopeAsar',
+    ]);
+    for (const role of ['Executable', 'Asar']) {
+        digest(effect.payload['installed' + role], limit);
+        assert.deepEqual(effect.payload['installed' + role], effect.payload['envelope' + role]);
+    }
+    assert.equal(effect.postCloseInventoryClear, true);
 }
 /** Closed semantics for one real native-folder test projection. Does not authenticate
  * producer, finalize active journal, cover AppImage or qualify the final release. */
@@ -72,6 +116,12 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
     inventory(lineage.inventory);
     assert.equal(effect.exitCode, 0);
     assert.equal(effect.signal, null);
+    if (item.id === 'linux-folder:update-distinct-version') {
+        const result = inspectLinuxFolderUpdate(observation, expected);
+        if (!Object.hasOwn(effect, 'launch')) return result;
+        inspectOfflineLaunch(effect.launch, expected.version);
+        return 'distinct-folder-update-and-sandboxed-launch-consistent-unqualified';
+    }
     if (installing) {
         keys(effect, [
             'exitCode',
@@ -91,44 +141,7 @@ export function inspectLinuxFolderInstaller(observation, item, expected) {
         return 'archive-envelope-and-complete-installed-inventory-consistent-unqualified';
     }
     if (item.id === 'linux-folder:offline-launch') {
-        keys(effect, [
-            'exitCode',
-            'signal',
-            'networkInterfaces',
-            'packaged',
-            'version',
-            'windowVisible',
-            'disconnected',
-            'process',
-            'rendererSandbox',
-            'payload',
-            'postCloseInventoryClear',
-        ]);
-        assert.deepEqual(effect.networkInterfaces, ['lo']);
-        assert.equal(effect.packaged, true);
-        assert.equal(effect.version, expected.version);
-        assert.equal(effect.windowVisible, true);
-        assert.equal(effect.disconnected, true);
-        installedProcess(effect.process);
-        keys(effect.rendererSandbox, ['pid', 'noNewPrivs', 'seccomp']);
-        assert.ok(
-            Number.isSafeInteger(effect.rendererSandbox.pid) &&
-                effect.rendererSandbox.pid > 0 &&
-                effect.rendererSandbox.pid !== effect.process.pid,
-        );
-        assert.equal(effect.rendererSandbox.noNewPrivs, 1);
-        assert.equal(effect.rendererSandbox.seccomp, 2);
-        keys(effect.payload, [
-            'installedExecutable',
-            'envelopeExecutable',
-            'installedAsar',
-            'envelopeAsar',
-        ]);
-        for (const role of ['Executable', 'Asar']) {
-            digest(effect.payload['installed' + role], limit);
-            assert.deepEqual(effect.payload['installed' + role], effect.payload['envelope' + role]);
-        }
-        assert.equal(effect.postCloseInventoryClear, true);
+        inspectOfflineLaunch(effect, expected.version);
         return 'offline-sandboxed-folder-launch-and-closure-consistent-unqualified';
     }
     if (item.id === 'linux-folder:busy-refusal') {
