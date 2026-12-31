@@ -50,7 +50,7 @@ export function useConsoleResults(
     const [rows, setRows] = useState<ConsoleResultsViewProps['rows']>([]),
         [mode, setMode] = useState<'scan' | 'indexed'>('scan');
     const [filter, setFilter] = useState<ConsoleFilter>({}),
-        [applied, setApplied] = useState<ConsoleFilter>({});
+        [applied, setApplied] = useState<ConsoleFilter>(filter);
     const [cursor, setCursor] = useState<string | undefined>(),
         [back, setBack] = useState<(string | undefined)[]>([]),
         [next, setNext] = useState<string | null>(null),
@@ -85,9 +85,10 @@ export function useConsoleResults(
         return disposal.current;
     };
     useEffect(() => {
+        if (filter === applied) return;
         const timer = setTimeout(() => setApplied(filter), 250);
         return () => clearTimeout(timer);
-    }, [filter]);
+    }, [filter, applied]);
     useEffect(() => {
         // Arming must not itself admit a catalog read ahead of the native writer.
         // Completion still refreshes failed flows with no recorded command result.

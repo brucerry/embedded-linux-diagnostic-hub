@@ -4,6 +4,7 @@ import type {} from '../fixtures/console-browser';
 test('writer handoff joins an admitted catalog and an old resume cannot clear a newer reservation', async ({
     page,
 }) => {
+    await page.clock.install();
     await page.goto('/');
     await page.evaluate(async () => {
         const source = '/tests/fixtures/console-results-running.tsx';
@@ -17,6 +18,9 @@ test('writer handoff joins an admitted catalog and an old resume cannot clear a 
         });
     try {
         await expect.poll(state).toEqual({ lists: 1, busy: false, admitted: false, failure: '' });
+        // An untouched catalog must remain idle across the initial debounce interval.
+        await page.clock.runFor(500);
+        expect(await state()).toEqual({ lists: 1, busy: false, admitted: false, failure: '' });
         // Settle the actual debounced filter query before holding a distinct refresh.
         await page
             .getByLabel('Search all stored console output', { exact: true })
