@@ -31,7 +31,10 @@ export function checkLoader(loader) {
     );
     const seen = new Set();
     for (const file of loader.loaded) {
-        assert.match(file.name, /^node_modules\/ssh2\/(?:[a-zA-Z0-9_-]+\/)*[A-Za-z0-9_.-]+\.js$/);
+        assert.match(
+            file.name,
+            /^node_modules\/ssh2\/(?:package\.json|lib\/(?:[a-zA-Z0-9_-]+\/)*[A-Za-z0-9_.-]+\.js)$/,
+        );
         validImage(file);
         assert.ok(!seen.has(file.name));
         seen.add(file.name);
