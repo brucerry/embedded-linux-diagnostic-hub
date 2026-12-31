@@ -134,6 +134,9 @@ export async function shippingReopen(
             }
             assert.deepEqual(membership(stale), [bogus]);
             instance = await launch(profile);
+            // A visible window alone does not acknowledge that the native
+            // capture store has finished opening and rebuilding its catalog.
+            assert.deepEqual(await catalog(instance.page), prior);
             const active = await instance.catalogFile!();
             assert.notEqual(active, stale);
             assert.notEqual(active, original);
@@ -163,6 +166,7 @@ export async function shippingReopen(
         if (catalogRebuild) {
             await retire();
             instance = await launch(profile);
+            assert.deepEqual(await catalog(instance.page), []);
             assert.deepEqual(membership(await instance.catalogFile!()), []);
         } else await reload(instance.page);
         const cleared = await catalog(instance.page);
