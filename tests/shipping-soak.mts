@@ -226,7 +226,7 @@ async function child(owner: ProductRunOwner) {
             const diskBytes = checkpoint.disk.usageBytes;
             const cache = {
                 precision: checkpoint.disk.precision,
-                anchor: work.retained.find((r) => r.sequence === 1)?.id ?? null,
+                anchor: work.anchor,
                 committedBytes: plan.diskBytes,
             };
             const row = { phase, ordinal, stateKey, diskBytes, cache, processes };
@@ -352,6 +352,7 @@ async function child(owner: ProductRunOwner) {
     } catch (error) {
         failure = error;
         console.error('Product run failed:', safeError(error));
+        signalFailure('Product workload failed', error);
     }
     let durableEnd = false;
     try {
@@ -385,6 +386,25 @@ function safeError(error: unknown) {
         .replace(/(Bearer|token|password)[^,\n]*/gi, '[private]')
         .replace(/\/api\/sessions\/[^\s/]+/g, '/api/sessions/[private]')
         .slice(0, 3000);
+}
+
+function signalFailure(title: string, error: unknown) {
+    // A retained owner can outlive the work deadline. Publish a location-only
+    // annotation while its journal and the process tree remain in custody.
+    const location = safeError(error).match(/(?:tests|scripts)[\\/][a-zA-Z0-9.\\/_-]+:\d+:\d+/);
+    if (process.env.GITHUB_ACTIONS === 'true')
+        console.error(
+            '::error title=' +
+                title +
+                '::' +
+                kind +
+                ' ' +
+                mode +
+                ' ' +
+                observer +
+                ' ' +
+                (location?.[0] ?? 'process supervision'),
+        );
 }
 
 async function supervise() {
@@ -491,6 +511,7 @@ async function main() {
     }
 }
 main().catch((error) => {
+    signalFailure('Shipping observation invalid', error);
     console.error(safeError(error));
     process.exitCode = 1;
 });

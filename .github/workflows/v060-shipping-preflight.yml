@@ -3,10 +3,12 @@ name: Diagnostic Hub v0.6.0 full workload rehearsal (no publication)
     push:
         branches:
             - ci/v060-integrated-product-*
+            - ci/v060-integrated-duration-*
 env:
     HUB_CANDIDATE: ${{ github.sha }}
-    HUB_GC: forced
-    HUB_PURPOSE: preflight
+    HUB_PURPOSE:
+        ${{ startsWith(github.ref_name, 'ci/v060-integrated-duration-') && 'calibration' ||
+        'preflight' }}
 permissions:
     contents: read
     actions: read
@@ -164,13 +166,16 @@ jobs:
             github.run_attempt == 1
         runs-on: ubuntu-22.04
         needs: stage-linux
-        timeout-minutes: 22
+        timeout-minutes: 96
         strategy:
             fail-fast: false
             matrix:
                 scope:
                     - linux-folder
                     - linux-appimage
+                gc:
+                    - forced
+                    - normal
         steps:
             - uses: actions/checkout@v6
               with:
@@ -199,15 +204,19 @@ jobs:
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() }}
               with:
-                  name: shipping-preflight-${{ matrix.scope }}
+                  name: shipping-preflight-${{ matrix.scope }}-${{ matrix.gc }}
                   path: validation/shipping
                   if-no-files-found: error
                   retention-days: 14
         env:
             HUB_SCOPE: ${{ matrix.scope }}
+            HUB_GC: ${{ matrix.gc }}
     test-windows:
         if:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
@@ -216,12 +225,15 @@ jobs:
             github.run_attempt == 1
         runs-on: windows-latest
         needs: stage-windows
-        timeout-minutes: 22
+        timeout-minutes: 96
         strategy:
             fail-fast: false
             matrix:
                 scope:
                     - win32-x64
+                gc:
+                    - forced
+                    - normal
         steps:
             - uses: actions/checkout@v6
               with:
@@ -244,15 +256,19 @@ jobs:
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() }}
               with:
-                  name: shipping-preflight-${{ matrix.scope }}
+                  name: shipping-preflight-${{ matrix.scope }}-${{ matrix.gc }}
                   path: validation/shipping
                   if-no-files-found: error
                   retention-days: 14
         env:
             HUB_SCOPE: ${{ matrix.scope }}
+            HUB_GC: ${{ matrix.gc }}
     test-web:
         if:
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
@@ -261,7 +277,7 @@ jobs:
             github.run_attempt == 1
         runs-on: ubuntu-22.04
         needs: stage-web
-        timeout-minutes: 22
+        timeout-minutes: 96
         strategy:
             fail-fast: false
             matrix:
@@ -270,6 +286,9 @@ jobs:
                     - firefox
                     - webkit
                     - gateway
+                gc:
+                    - forced
+                    - normal
         steps:
             - uses: actions/checkout@v6
               with:
@@ -306,15 +325,19 @@ jobs:
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() }}
               with:
-                  name: shipping-preflight-${{ matrix.scope }}
+                  name: shipping-preflight-${{ matrix.scope }}-${{ matrix.gc }}
                   path: validation/shipping
                   if-no-files-found: error
                   retention-days: 14
         env:
             HUB_SCOPE: ${{ matrix.scope }}
+            HUB_GC: ${{ matrix.gc }}
     test-macos:
         strategy:
             fail-fast: false
@@ -323,14 +346,25 @@ jobs:
                     - runner: macos-15-intel
                       arch: x64
                       app-dir: mac
+                      gc: forced
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                      gc: normal
                     - runner: macos-15
                       arch: arm64
                       app-dir: mac-arm64
+                      gc: forced
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+                      gc: normal
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 32
+        timeout-minutes: 115
         env:
             HUB_MAC_ARCH: ${{ matrix.arch }}
             HUB_SCOPE: darwin-${{ matrix.arch }}
+            HUB_GC: ${{ matrix.gc }}
         steps:
             - uses: actions/checkout@v6
               with:
@@ -350,10 +384,13 @@ jobs:
             - name: Run the complete product workload on the exact stock payload
               shell: bash
               run: bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
             - uses: actions/upload-artifact@v4
               if: ${{ !cancelled() }}
               with:
-                  name: shipping-preflight-darwin-${{ matrix.arch }}
+                  name: shipping-preflight-darwin-${{ matrix.arch }}-${{ matrix.gc }}
                   path: validation/shipping
                   if-no-files-found: error
                   retention-days: 14

@@ -1,0 +1,85 @@
+// Hosted readback for a single stock VM. Never writes a pass or review.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { shippingSource } from '../lib/shipping-source.mjs';
+import { shippingLane } from '../lib/shipping-workload.mjs';
+import { hashFile } from '../lib/staged-artifact-gate.mjs';
+import { archiveFor, readShippingPair, replayShipping } from '../lib/shipping-proof.mjs';
+const {
+    GITHUB_SHA: sourceCommit,
+    GITHUB_RUN_ID: runId,
+    GITHUB_RUN_ATTEMPT: runAttempt,
+    HUB_SCOPE: kind,
+    HUB_GC: mode,
+    HUB_PURPOSE: purpose,
+} = process.env;
+const source = await shippingSource(sourceCommit);
+assert.equal(runAttempt, '1');
+const required =
+    shippingLane(kind) === 'desktop'
+        ? [archiveFor(kind)]
+        : [archiveFor('web'), archiveFor('gateway')];
+const artifacts = await Promise.all(
+    required.map((name) => hashFile(path.join('release', name), name)),
+);
+let base;
+for (const observer of purpose === 'calibration' ? ['250ms', 'disabled'] : ['250ms']) {
+    const selected = {
+        kind,
+        mode,
+        purpose,
+        observer,
+        version: '0.6.0',
+        sourceCommit,
+        sourceTree: source.tree,
+        runId,
+        runAttempt,
+        artifacts,
+    };
+    const bytes = await readShippingPair(path.resolve('validation/shipping', observer));
+    const result = replayShipping(
+        bytes,
+        selected,
+        source,
+        purpose === 'enforcement' ? await readFile(process.env.HUB_SHIPPING_POLICY) : null,
+    );
+    const comparable = structuredClone(result.context);
+    delete comparable.config.observer;
+    if (base)
+        assert.deepEqual(
+            comparable,
+            base,
+            'The matched control did not observe the same runtime, workload and process scope.',
+        );
+    base = comparable;
+    const {
+        status,
+        totalMs,
+        warmupCycles,
+        cycles,
+        achievedWarmupMs,
+        achievedMeasuredMs,
+        assessmentIdentity,
+        coverage,
+    } = result.receipt;
+    console.log(
+        JSON.stringify({
+            kind,
+            mode,
+            purpose,
+            observer,
+            status,
+            totalMs,
+            warmupCycles,
+            cycles,
+            achievedWarmupMs,
+            achievedMeasuredMs,
+            assessmentIdentity,
+            cases: coverage.length,
+            maxDiskBytes: Math.max(...result.cycles.map((c) => c.diskBytes)),
+            timeline: result.cl.timeline,
+            releaseAcceptance: false,
+        }),
+    );
+}

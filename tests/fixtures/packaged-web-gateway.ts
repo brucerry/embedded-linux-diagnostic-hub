@@ -101,7 +101,17 @@ export async function packagedWebGateway(
                 response.on('close', () => incoming.destroy());
             },
         );
-        upstream.on('error', () => response.writeHead(502).end());
+        upstream.on('error', () => {
+            if (response.destroyed || response.writableEnded) return;
+            if (response.headersSent) response.destroy();
+            else response.writeHead(502).end();
+        });
+        // A navigation can drop a response after the request body has finished.
+        // Propagate cancellation even if the Gateway is still waiting on SSH and
+        // has not sent headers. Never manufacture the release by cancelling SSH here.
+        response.once('close', () => {
+            if (!response.writableFinished) upstream.destroy();
+        });
         client.on('aborted', () => upstream.destroy());
         client.pipe(upstream);
     });
@@ -178,12 +188,33 @@ export async function packagedWebGateway(
                     Authorization: `Bearer ${token}`,
                     Connection: 'close',
                 };
+                const settled = performance.now() + 10000;
+                for (;;) {
+                    const state = await observer!.owners();
+                    if (
+                        state.sessions === 0 &&
+                        state.retiringSessions === 0 &&
+                        state.ownedSessions === 0 &&
+                        state.inFlight === 0 &&
+                        state.requestTasks === 0 &&
+                        state.httpResponses === 0 &&
+                        state.httpSockets === 0 &&
+                        !target.connectedSessions()
+                    )
+                        break;
+                    assert.ok(
+                        performance.now() < settled,
+                        'The Gateway did not settle after the last UI disconnect.',
+                    );
+                    await wait(50);
+                }
                 const health = await fetch(`http://${host}:${port}/api/health`, {
                     headers: tokenHeaders,
                     signal: AbortSignal.timeout(5000),
                 });
                 assert.equal(health.status, 200);
-                assert.equal((await health.json()).activeSessions, 0);
+                const { activeSessions } = await health.json();
+                assert.equal(activeSessions, 0);
                 assert.equal(target.connectedSessions(), 0);
                 for (let i = 0; i < 40; i++) {
                     const observed = await observer!.sample();
@@ -214,7 +245,13 @@ export async function packagedWebGateway(
                         assert.equal(product.stopping, false);
                         assert.equal(product.cleanupTimers, 1);
                         assert.deepEqual(product.allSessionOwners, []);
-                        return { observed, product, target: target.quiescent() };
+                        return {
+                            observed,
+                            product,
+                            target: target.quiescent(),
+                            activeSessions,
+                            baselineSockets: initial.socketCensus,
+                        };
                     }
                     await wait(50);
                 }
