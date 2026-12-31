@@ -233,9 +233,9 @@ export async function nativeCycle(
             for (const capture of (await tracked.page()).records) await tracked.delete(capture.id);
             assert.equal((await tracked.page()).records.length, 0);
         }
-        await sshCycle(tracked, payloadBytes, owners);
+        const ssh = await sshCycle(tracked, payloadBytes, owners);
         for (const capture of (await tracked.page()).records) await tracked.delete(capture.id);
-        await emit('before-store-close');
+        await emit('before-store-close', { ssh });
     } catch (error) {
         failure = error;
     }

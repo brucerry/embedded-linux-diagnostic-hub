@@ -17,12 +17,16 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         writes = 0;
     let acknowledged = 0,
         pendingBytes = 0;
+    let pendingStream: 'stdout' | 'stderr' | undefined;
+    let totals = { stdout: 0, stderr: 0 };
     let credit: ReturnType<typeof deferred> | undefined;
     const peerClose = new SshCloseObservation();
     const server = await gatewayFixture(undefined, {
         exec: (_command, channel) => {
             writes++;
             acknowledged = pendingBytes = 0;
+            pendingStream = undefined;
+            totals = { stdout: 0, stderr: 0 };
             let closed = false;
             let finishWrite: (() => void) | undefined;
             channels++;
@@ -96,6 +100,12 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
                     'totalBytes' in result &&
                     typeof result.totalBytes === 'number'
                 ) {
+                    assert.ok(
+                        'stream' in result &&
+                            (result.stream === 'stdout' || result.stream === 'stderr'),
+                    );
+                    assert.equal(pendingStream, undefined);
+                    pendingStream = result.stream;
                     pendingBytes = result.totalBytes;
                 }
                 if (
@@ -104,6 +114,9 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
                     'action' in request &&
                     request.action === 'ack'
                 ) {
+                    assert.ok(pendingStream);
+                    totals[pendingStream] += pendingBytes;
+                    pendingStream = undefined;
                     acknowledged += pendingBytes;
                     pendingBytes = 0;
                     credit?.resolve();
@@ -153,13 +166,30 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
                 () => ssh.isConnected,
             ),
         );
-        const committed = () => lastCapture?.stored?.committedBytes;
+        const completed = () => {
+            const stored = lastCapture?.stored;
+            assert.ok(stored);
+            assert.equal(stored.state, 'complete');
+            assert.equal(stored.failure, null);
+            assert.equal(stored.observedBytes, payloadBytes);
+            assert.equal(stored.committedBytes, payloadBytes);
+            assert.equal(acknowledged, payloadBytes);
+            assert.equal(pendingStream, undefined);
+            assert.equal(totals.stdout, payloadBytes / 2);
+            assert.equal(totals.stderr, payloadBytes / 2);
+            return {
+                acknowledged,
+                ...totals,
+                committed: stored.committedBytes,
+                observed: stored.observedBytes,
+                completion,
+            };
+        };
         const details = () =>
             JSON.stringify({ phase, lastState, lastMessage, lastCapture, writes, channels, pumps });
         assert.equal(lastState, 'finished', details());
         assert.equal(completion, 'exit');
-        assert.equal(acknowledged, payloadBytes, details());
-        assert.equal(committed(), payloadBytes, details());
+        const initial = completed();
         await until(() => channels === 0 && pumps === 0);
         const gate = deferred();
         let entered = false;
@@ -195,6 +225,7 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         }
         await pending;
         assert.equal(completion, 'cancelled');
+        const cancelled = completion;
         assert.equal(writes, 2);
         assert.equal(runner.busy, false);
         // Runner completion must join the local client channel and host ownership.
@@ -228,8 +259,7 @@ export async function sshCycle(store: CaptureRepository, payloadBytes: number, o
         assert.equal(writes, 3);
         assert.equal(lastState, 'finished', details());
         assert.equal(completion, 'exit');
-        assert.equal(acknowledged, payloadBytes, details());
-        assert.equal(committed(), payloadBytes, details());
+        return { initial, cancelled, rearmed: completed(), commands: writes };
     } finally {
         ssh.disconnect();
         try {

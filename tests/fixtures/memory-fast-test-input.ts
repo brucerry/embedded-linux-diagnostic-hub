@@ -100,15 +100,38 @@ export function collectionFixture(control = 'none') {
         for (const stage of ['before-store-close', 'after-store-close', 'after-teardown']) {
             emit(
                 stage,
-                stage === 'after-teardown'
+                stage === 'before-store-close'
                     ? {
-                          owners: [],
-                          diskRecords: 0,
-                          capturedBytes: 1,
-                          exportedBytes: 4,
-                          cache: 'closed; catalog removed; canonical captures explicitly cleared',
+                          ssh: {
+                              initial: {
+                                  acknowledged: 1048576,
+                                  stdout: 524288,
+                                  stderr: 524288,
+                                  committed: 1048576,
+                                  observed: 1048576,
+                                  completion: 'exit',
+                              },
+                              cancelled: 'cancelled',
+                              rearmed: {
+                                  acknowledged: 1048576,
+                                  stdout: 524288,
+                                  stderr: 524288,
+                                  committed: 1048576,
+                                  observed: 1048576,
+                                  completion: 'exit',
+                              },
+                              commands: 3,
+                          },
                       }
-                    : undefined,
+                    : stage === 'after-teardown'
+                      ? {
+                            owners: [],
+                            diskRecords: 0,
+                            capturedBytes: 1,
+                            exportedBytes: 4,
+                            cache: 'closed; catalog removed; canonical captures explicitly cleared',
+                        }
+                      : undefined,
             );
             checkpoint(`${phase}-${stage}`, index);
         }

@@ -74,6 +74,23 @@ export function validateFastTranscript(rows: Row[], config: any, policySHA256: s
             assert.equal(row.data.detail.format, want.format);
             assert.match(row.data.detail.sha256, /^[a-f0-9]{64}$/);
         }
+        if (row.stage === 'before-store-close') {
+            const bytes = config.payloadBytes;
+            assert.equal(bytes, (config.profile === 'scale' ? 64 : 1) * 1024 ** 2);
+            const transfer = {
+                acknowledged: bytes,
+                stdout: bytes / 2,
+                stderr: bytes / 2,
+                committed: bytes,
+                observed: bytes,
+                completion: 'exit',
+            };
+            assert.deepEqual(
+                row.data.detail?.ssh,
+                { initial: transfer, cancelled: 'cancelled', rearmed: transfer, commands: 3 },
+                'Incomplete SSH transfer, cancellation or rearm evidence.',
+            );
+        }
         if (row.stage === 'after-teardown') {
             joins++;
             assert.deepEqual(row.data.detail.owners, []);
