@@ -2,7 +2,7 @@ name: Exercise successor Linux shipping packages on the documented desktops
 
 on:
     push:
-        branches: [ci/v060-linux-shipped-functions]
+        branches: [ci/v060-linux-shipped-functions-retake]
 
 permissions:
     contents: read
@@ -31,11 +31,14 @@ jobs:
                   test "$(git rev-parse HEAD)" = "$CANDIDATE"
                   npm ci --ignore-scripts
                   node scripts/verify-shipping-ssh2.cjs
-            - name: Build the exact Linux distribution archives
+            - name: Prepare the private SDK for the native Linux build
               run: |
                   set -euo pipefail
                   sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
                   GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build the exact Linux distribution archives
+              run: |
+                  set -euo pipefail
                   PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
                   npm run verify:linux
                   GITHUB_SHA="$CANDIDATE" node scripts/record-linux-build.mjs
