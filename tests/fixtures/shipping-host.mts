@@ -1,3 +1,4 @@
+import { readProductCensus, processRoots } from '../../scripts/lib/shipping-census.mjs';
 import assert from 'node:assert/strict';
 import { retainInProduct, retainInRenderer } from '../../scripts/lib/shipping-retention.mjs';
 import { ownerCounts } from '../../scripts/lib/shipping-sensitivity.mjs';
@@ -556,6 +557,22 @@ export async function shippingHost(input: HostInput) {
             if (browser)
                 for (const row of live)
                     roles.set(row.pid, await linuxRole(row.pid, engine, browser.root));
+            if (desktop) {
+                for (const pid of roles.keys())
+                    assert.ok(
+                        live.some((r) => r.pid === pid),
+                        'Electron reported an unobserved child process.',
+                    );
+                for (const p of live)
+                    if (!roles.has(p.pid) && p.role !== 'fixture-root') {
+                        assert.equal(
+                            process.platform,
+                            'linux',
+                            'Unexpected unreported desktop child.',
+                        );
+                        roles.set(p.pid, await linuxRole(p.pid, 'electron', desktop.runtime.pid));
+                    }
+            }
             if (browser && engine === 'chromium') {
                 const typed = await browser.processes();
                 for (const { id, type } of typed) {
@@ -589,8 +606,8 @@ export async function shippingHost(input: HostInput) {
                         ],
                     };
                 const role =
-                    roles.get(r.pid) ??
-                    (r.role === 'fixture-root' ? 'launcher' : 'electron-helper');
+                    roles.get(r.pid) ?? (r.role === 'fixture-root' ? 'launcher' : undefined);
+                assert.ok(role, 'Missing a retained product role.');
                 return { ...r, role };
             });
             if (desktop) assert.ok(processes.some((p) => p.role === 'electron-main'));
@@ -611,8 +628,11 @@ export async function shippingHost(input: HostInput) {
                     ),
                 );
             }
+            const census = readProductCensus(await input.read(), processRoots(main.identity));
             main.check();
             return {
+                census,
+                electron,
                 processes,
                 rendererHeap,
                 owners,

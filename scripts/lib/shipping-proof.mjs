@@ -370,6 +370,29 @@ export function replayShipping(bytes, expected, source, policyBytes = null) {
     let detected;
     if (control) {
         const detail = journal.take('retention-control');
+        const restoredEvidence = (checkpoint) => {
+            const { processes, ...quiescence } = checkpoint;
+            validateSampleSeries(
+                binding.images.filter((i) => i.role !== 'controller-target'),
+                processes,
+                kind,
+            );
+            checkQuiescence(
+                quiescence,
+                { processes, diskBytes: quiescence.disk.usageBytes },
+                binding,
+                baseline,
+            );
+            return processes;
+        };
+        for (const point of detail.observation.points ?? []) {
+            const rows = restoredEvidence(point.checkpoint);
+            assert.deepEqual(
+                point.sample,
+                rows.find((v) => v.pid === detail.observation.pid),
+            );
+        }
+        restoredEvidence(detail.restored);
         detected = verifySensitivity(
             binding,
             control,

@@ -339,7 +339,7 @@ jobs:
             - plan
             - enforce
         runs-on: ubuntu-22.04
-        timeout-minutes: 45
+        timeout-minutes: 230
         strategy:
             fail-fast: false
             matrix: ${{ fromJSON(needs.plan.outputs.products) }}
@@ -398,6 +398,25 @@ jobs:
             - name: Reconstruct the receipt from all reviewed pairs and held product runs
               shell: bash
               run: node scripts/ci/assemble-product.mjs seal "$LANE"
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: product-review-${{ matrix.lane }}
+                  path: validation/product-review
+                  if-no-files-found: error
+                  retention-days: 14
+            - name: Await independent review of the observed results and deliberate failures
+              shell: bash
+              run:
+                  node scripts/ci/receive-review.mjs memory "result-$LANE"
+                  "validation/product-review/$LANE.json" validation/result.json
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Check the signed product outcome against the original hosted observations
+              shell: bash
+              run: node scripts/ci/assemble-product.mjs finalize "$LANE"
               env:
                   GH_TOKEN: ${{ github.token }}
             - uses: actions/upload-artifact@v4

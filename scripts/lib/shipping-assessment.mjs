@@ -1,3 +1,4 @@
+import { requiredCoverage, applicableMetrics } from './shipping-census.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -190,6 +191,9 @@ export function assessmentContext(binding) {
             runtimeIdentity: sorted,
             unsupported: {},
             processRoles: typedImages.sort(),
+            metricCoverage: requiredCoverage(kind, images),
+            shortLived:
+                'PID and creation identity, sampled RSS peak where observable, closure and final census. No retained-state slope is attributed to retired processes.',
         },
         harness: node,
         system,
@@ -226,11 +230,7 @@ export function validateSampleSeries(images, processes, kind) {
         validateProcessSample(p);
         assert.equal(p.state, 'running');
         assert.ok(p.rssBytes > 0);
-        const required = ['controller-target', 'gateway', 'electron-main'].includes(p.role)
-            ? memoryMetrics
-            : p.role === 'renderer' && kind !== 'webkit' && kind !== 'firefox'
-              ? ['heapUsedBytes', 'rssBytes']
-              : ['rssBytes'];
+        const required = applicableMetrics(p.role, kind);
         assert.deepEqual(
             memoryMetrics.filter((name) => p[name] !== null),
             required,

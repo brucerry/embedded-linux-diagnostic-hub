@@ -362,7 +362,7 @@ async function child(owner: ProductRunOwner) {
                         );
                         const current = await owner.run(() => production.checkpoint());
                         const sample = current.processes.find((p) => p.pid === image.pid);
-                        observation.points.push({ retainedMiB, sample });
+                        observation.points.push({ retainedMiB, sample, checkpoint: current });
                     }
                 } finally {
                     observation.releasedMiB = await owner.run(() =>
@@ -388,7 +388,7 @@ async function child(owner: ProductRunOwner) {
                 assessmentIdentity,
                 observation,
             );
-            await emit('retention-control', { observation, result });
+            await emit('retention-control', { observation, result, restored });
             summary = {
                 status: enforce ? 'expected-negative-detected' : 'nonqualifying-control',
                 control,

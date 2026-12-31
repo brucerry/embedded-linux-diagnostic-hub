@@ -88,7 +88,12 @@ while ($null -ne [Console]::ReadLine()) {
         (current ??= sample().finally(() => {
             current = undefined;
         }));
-    await read();
+    try {
+        await read();
+    } catch (error) {
+        child.stdin.end();
+        throw error;
+    }
     return {
         read,
         close: async () => {
@@ -197,6 +202,13 @@ export function nodeMemory(
     metrics: NodeJS.MemoryUsage,
     rssBytes: number,
 ) {
+    const embedded = role === 'electron-main';
+    if (embedded)
+        assert.equal(
+            metrics.arrayBuffers,
+            0,
+            'The embedded allocator now exposes accounting. Reassess its raw counters.',
+        );
     const value = {
         pid,
         created,
@@ -205,8 +217,12 @@ export function nodeMemory(
         rssBytes,
         heapUsedBytes: metrics.heapUsed,
         externalBytes: metrics.external,
-        arrayBuffersBytes: metrics.arrayBuffers,
-        unsupported: [],
+        arrayBuffersBytes: embedded ? null : metrics.arrayBuffers,
+        unsupported: embedded
+            ? [
+                  'Embedded Node does not track ArrayBuffers. External allocation bytes and RSS are observed.',
+              ]
+            : [],
     };
     validateProcessSample(value);
     assert.ok(rssBytes > 0 && value.heapUsedBytes > 0);
@@ -219,8 +235,12 @@ export async function linuxRole(pid: number, engine: string, root: number) {
         .filter(Boolean);
     assert.ok(line.length && line.join('').length < 262144);
     const bin = path.basename(line[0]);
-    const type = line.find((v) => v.startsWith('--type='))?.slice(7);
+    const type = line.join(' ').match(/(?:^|\s)--type=([a-z-]+)(?:\s|$)/)?.[1];
     if (pid === root) return 'browser';
+    if (engine === 'chromium' || engine === 'electron') {
+        if (type === 'zygote') return 'linux-zygote';
+        if (type === 'sandbox' || type === 'sandbox-helper') return 'linux-sandbox';
+    }
     if (type && /^[a-z-]+$/.test(type))
         return type === 'utility' && line.some((a) => a.includes('NetworkService'))
             ? 'network'
@@ -251,11 +271,13 @@ export async function linuxRole(pid: number, engine: string, root: number) {
                 /^(tab|socket|rdd|utility|gpu|forkserver|privilegedabout|extension)$/.test(role)
             )
                 return role;
-            return 'content';
+            throw Error('Unclassified Firefox content process.');
         }
         if (/forkserver/i.test(line[0])) return 'forkserver';
     }
-    return 'browser-helper';
+    throw Error(
+        'Missing process classification for ' + engine + ' role ' + (type ?? 'unspecified'),
+    );
 }
 
 // The root executable and launch record are checked while the launched PID is live.

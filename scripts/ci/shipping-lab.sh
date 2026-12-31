@@ -68,6 +68,7 @@ if [ "$RUNNER_OS" = Linux ]; then
     wm=$!
     trap 'kill "$wm" 2>/dev/null || true; wait "$wm" || true' EXIT
 fi
+node --import tsx tests/check-shipping-sampler.mts
 run_shipping_scope 250ms
 if [ "$HUB_PURPOSE" = calibration ]; then
     run_shipping_scope disabled

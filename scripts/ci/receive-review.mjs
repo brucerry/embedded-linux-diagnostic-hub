@@ -57,7 +57,15 @@ for (;;) {
             chunks.push(chunk);
         }
         const raw = Buffer.concat(chunks);
-        if (role === 'memory') {
+        if (role === 'memory' && name.startsWith('result-')) {
+            const receipt = canonicalInput(bytes);
+            assert.equal(name, 'result-' + receipt.scope.replace(/^desktop-/, ''));
+            assert.equal(receipt.runId, run);
+            assert.equal(receipt.runAttempt, attempt);
+            assert.equal(receipt.sourceCommit, process.env.GITHUB_SHA);
+            assert.equal(receipt.qualificationScope, 'full-product');
+            verifyReleaseReview(role, canonicalInput(raw), bytes);
+        } else if (role === 'memory') {
             const report = canonicalInput(bytes);
             assert.equal(report.selection.runId, run);
             assert.equal(report.selection.runAttempt, attempt);

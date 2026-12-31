@@ -38,7 +38,9 @@ export function controlPlan(kind, control) {
             ? 'rssBytes'
             : control === 'js'
               ? 'heapUsedBytes'
-              : 'arrayBuffersBytes';
+              : role === 'electron-main'
+                ? 'externalBytes'
+                : 'arrayBuffersBytes';
     return ['js', 'buffer'].includes(control)
         ? { control, role, metric, steps: 3, chunkMiB: metric === 'rssBytes' ? 128 : 64 }
         : { control, role: control === 'pin' && lane === 'desktop' ? 'electron-main' : 'renderer' };

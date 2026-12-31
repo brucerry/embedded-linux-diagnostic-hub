@@ -5,7 +5,7 @@ import { shippingKinds, shippingScope, shippingProfile } from './shipping-worklo
 import { checkLoader, digest } from './shipping-assessment.mjs';
 import { canonicalInput, archiveFor, modeNames } from './shipping-proof.mjs';
 import { consumeUnit, pairNumbers, macInventory } from './shipping-calibration.mjs';
-import { canonicalRecord, reviewSubject } from './release-review.mjs';
+import { canonicalRecord, reviewSubject, verifyReleaseReview } from './release-review.mjs';
 import { shippingWebProof } from './shipping-web-proof.mjs';
 import { consumeStagedGCEvidence } from './product-soak-contract.mjs';
 
@@ -146,7 +146,14 @@ export async function buildProductProof(expected, source, read, writeDerived) {
                 assert.equal(first.harness.executableSHA256, context.harness.executableSHA256);
             }
             profiles[kind + '/' + mode] = context;
-            modes[mode] = { gc, controls: unit.controls, jobId: job.id, report, approval };
+            modes[mode] = {
+                gc,
+                hardware: binding.hardware,
+                controls: unit.controls,
+                jobId: job.id,
+                report,
+                approval,
+            };
         }
         units.push({ kind, normal: modes.normal, forced: modes.forced });
     }
@@ -218,6 +225,17 @@ export async function buildProductProof(expected, source, read, writeDerived) {
     assert.ok(canonicalRecord(receipt).length < 1024 ** 2);
     return receipt;
 }
+// A budget signature authorizes one policy for observation. This second
+// subject includes the actual positive and deliberate failures, complete
+// evidence references, exact artifacts, hosted attempt and both GC modes.
+export function acceptProductResult(proof, resultReview) {
+    assert.equal(proof.shipping.contract, shippingContract);
+    assert.ok(!Object.hasOwn(proof, 'resultReview'));
+    verifyReleaseReview('memory', resultReview, canonicalRecord(proof));
+    const receipt = { ...proof, resultReview };
+    assert.ok(canonicalRecord(receipt).length < 1024 ** 2);
+    return receipt;
+}
 export async function replayProductProof(receipt, expected, read) {
     const { shippingSource } = await import('./shipping-source.mjs');
     const proof = await buildProductProof(
@@ -225,9 +243,10 @@ export async function replayProductProof(receipt, expected, read) {
         await shippingSource(expected.sourceCommit),
         read,
     );
+    const accepted = acceptProductResult(proof, receipt.resultReview);
     assert.deepEqual(
         receipt,
-        proof,
+        accepted,
         'Full-product receipt differs from the signed observations and verified staged runtimes.',
     );
     // The public gate also invokes the original GC contract for the primary pair.
@@ -238,5 +257,5 @@ export async function replayProductProof(receipt, expected, read) {
             read,
         );
     }
-    return proof;
+    return accepted;
 }
