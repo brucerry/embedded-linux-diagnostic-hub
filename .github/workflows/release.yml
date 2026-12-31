@@ -150,6 +150,9 @@ jobs:
                   GH_TOKEN: ${{ github.token }}
     website:
         needs: version
+        permissions:
+            contents: read
+            actions: read
         uses: ./.github/workflows/verify-website.yml
     desktop:
         needs: version
@@ -181,9 +184,26 @@ jobs:
             contents: write
             actions: read
         uses: ./.github/workflows/seal-installers.yml
+    product-receipts:
+        needs: [website, desktop, linux, installer-receipts]
+        permissions:
+            contents: read
+            actions: read
+        uses: ./.github/workflows/qualify-products.yml
+        with:
+            family: standard
+    mac-product-receipts:
+        needs: [website, macos, installer-receipts]
+        permissions:
+            # GitHub only exposes private draft assets to a repository writer.
+            contents: write
+            actions: read
+        uses: ./.github/workflows/qualify-products.yml
+        with:
+            family: mac
     qualify-staged:
         name: Consume final staged artifacts (${{ matrix.lane }})
-        needs: [website, desktop, linux, macos, installer-receipts]
+        needs: [website, desktop, linux, macos, installer-receipts, product-receipts]
         if: github.event.repository.private == false
         strategy:
             fail-fast: false
@@ -196,7 +216,7 @@ jobs:
                       lane: linux-x64
                       platform: linux
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 30
+        timeout-minutes: 65
         permissions:
             contents: read
             actions: read
@@ -243,7 +263,7 @@ jobs:
                   if-no-files-found: error
     qualify-staged-macos:
         name: Consume final staged artifacts (${{ matrix.lane }})
-        needs: [website, desktop, linux, macos, installer-receipts]
+        needs: [website, desktop, linux, macos, installer-receipts, mac-product-receipts]
         if: github.event.repository.private == false
         strategy:
             fail-fast: false
@@ -254,7 +274,7 @@ jobs:
                     - runner: macos-15
                       lane: darwin-arm64
         runs-on: ${{ matrix.runner }}
-        timeout-minutes: 30
+        timeout-minutes: 65
         permissions:
             # GitHub exposes unpublished draft releases to callers with repository push access.
             contents: write
@@ -303,9 +323,9 @@ jobs:
                   if-no-files-found: error
     qualify-staged-producers:
         name: Require final web and gateway artifact runtime qualification
-        needs: website
+        needs: [website, product-receipts]
         runs-on: ubuntu-22.04
-        timeout-minutes: 10
+        timeout-minutes: 40
         permissions:
             contents: read
             actions: read
@@ -327,7 +347,7 @@ jobs:
               # Primary-owned real drivers must produce these. No mock receipt is generated here.
               uses: actions/download-artifact@v4
               with:
-                  pattern: artifact-qualification-*
+                  pattern: 'artifact-qualification-@(web|gateway)'
                   merge-multiple: true
                   path: validation/platform
             - run: node scripts/staged-artifact-gate.mjs verify-producers
@@ -349,9 +369,10 @@ jobs:
                 qualify-staged-producers,
             ]
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 60
         permissions:
             contents: write
+            actions: read
         concurrency:
             group: release-publication
             cancel-in-progress: false
@@ -383,6 +404,8 @@ jobs:
             - name:
                   Require all native installer and exact staged-artifact receipts before publication
               run: node scripts/staged-artifact-gate.mjs verify
+              env:
+                  GH_TOKEN: ${{ github.token }}
             - name: Prepare four-section release notes from the previous published release
               env:
                   GH_TOKEN: ${{ github.token }}

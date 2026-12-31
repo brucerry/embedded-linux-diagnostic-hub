@@ -20,7 +20,8 @@ const selected = {
     runId: '123',
     runAttempt: '2',
 };
-const blocked = /authoritative final-artifact.*schemas and producers are not implemented/;
+const blocked =
+    /authoritative final-artifact observations and independent policy reviews are required/;
 async function fixture(scope = 'gateway') {
     const root = await mkdtemp(path.join(os.tmpdir(), 'hub-synthetic-producer-'));
     const artifacts = gate.producerFiles(selected.version, scope).map((name: string) => ({

@@ -497,8 +497,13 @@ test('workflow orders exact staged native gates before publication and public UR
             workflow
                 .split('    ' + native + ':\n')[1]
                 ?.split('strategy:')[0]
-                ?.includes('needs: [website, desktop, linux, macos, installer-receipts]'),
-            'Each native gate must wait for the reviewed installer receipts.',
+                ?.replace(/\s/g, '')
+                .includes(
+                    'needs:[website,desktop,linux,macos,installer-receipts,' +
+                        (native.endsWith('-macos') ? 'mac-' : '') +
+                        'product-receipts',
+                ),
+            'Each native gate must wait for both reviewed installer and full-product receipts.',
         );
     assert.match(
         workflow,

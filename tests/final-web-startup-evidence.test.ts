@@ -347,7 +347,7 @@ test('actual publication boundary consumes fixed startup files and still rejects
         }
         await assert.rejects(
             publicationVerifier(root, f.receipt, f.expected),
-            /authoritative final-artifact.*schemas and producers are not implemented/,
+            /authoritative final-artifact observations and independent policy reviews are required/,
         );
         replace(f, 'web/chromium-startup.json', (v: any) => {
             v.observer.engineReported = 'firefox';

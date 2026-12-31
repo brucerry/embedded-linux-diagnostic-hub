@@ -76,5 +76,5 @@ for (;;) {
             'Could not retrieve independent review (HTTP ' + response.status + ').',
         );
     }
-    await delay(30000);
+    await delay(role === 'memory' ? 120000 : 30000);
 }
