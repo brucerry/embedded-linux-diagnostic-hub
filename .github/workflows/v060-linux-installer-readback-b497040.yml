@@ -1,0 +1,116 @@
+name: Replay the exact staged Linux folder and managed AppImage observations
+
+on:
+    push:
+        branches: [ci/v060-linux-installer-readback-b497040]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    replay:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 14
+        env:
+            CANDIDATE: b497040e2cf4097ff86d4e11357ede166603c034
+            TREE: db758396271c8ade11c1afaf45bebdeae20141e0
+            ORIGINAL_INSTALLER_RUN: '52951007539'
+            ORIGINAL_INSTALLER_ATTEMPT: '1'
+            FOLDER_SHA256: f56a1e5f6b680d78d20e830c177b8f46f07995e7350a8226c662d8a3525c3033
+            APPIMAGE_SHA256: 5ef7eabca77aad402fa71fcf40d4c35c71c11fc08d5228dee2eff498a5732fe8
+            INFO_SHA256: ec005c566ca8b161f64b65b4ce92bbb7894b4b228ba27fe2e3ed868a3811fb72
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 3
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify the source and configure the readback dependencies
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = 6186ea3ae71f48adf03d1ef2a67909f96eef049f
+                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse 'HEAD^{tree}')" = "$TREE"
+                  npm ci --ignore-scripts --no-audit --no-fund
+            - name: Select authentic build and native witness artifacts
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  mkdir -m 700 verified
+                  base="repos/$GITHUB_REPOSITORY/actions"
+                  head=6186ea3ae71f48adf03d1ef2a67909f96eef049f
+                  gh api "$base/jobs/163943948132" | jq -e --arg head "$head" '
+                    .run_id==52951007539 and .head_sha==$head and .run_attempt==1
+                    and .name=="linux-installers" and any(.steps[]; .conclusion=="success" and .name=="Observe all required folder installer cases on the same staged archive")
+                    and any(.steps[]; .conclusion=="success" and .name=="Exercise the native lifecycle and bounded recovery observer")
+                  ' >/dev/null
+                  for item in 18323104556:0a5689b66eae482e0669c9a520d8ea7b2d16242d2736a9c154b789d1e5d6727d 18324844363:45e2f94aa498d2938c8c44fac363b975aa3ef039f70413f9645a3c04c1416dbd 18325636171:c456459717d6b4c68fac427233ce838d9f265fe41ab24272eda5d9a270f452ee; do
+                      artifact=${item%%:*}
+                      digest=${item#*:}
+                      gh api "$base/artifacts/$artifact" > "verified/$artifact.json"
+                      jq -e --arg head "$head" --arg digest "sha256:$digest" --arg repo "$GITHUB_REPOSITORY_ID" '
+                          .workflow_run.id==52951007539 and .workflow_run.head_sha==$head and .digest==$digest
+                          and (.workflow_run.repository_id|tostring)==$repo and (.workflow_run.head_repository_id|tostring)==$repo and .expired==false
+                      ' "verified/$artifact.json" >/dev/null
+                  done
+                  timeout 25s gh api "$base/artifacts/18325636171/zip" 2>/dev/null | head -c 58795 > verified/managed.zip
+                  test "$(wc -c < verified/managed.zip)" -eq 58794
+                  printf '%s  %s\n' c456459717d6b4c68fac427233ce838d9f265fe41ab24272eda5d9a270f452ee verified/managed.zip | sha256sum --check --strict
+            - uses: actions/download-artifact@v4
+              with:
+                  run-id: '52951007539'
+                  artifact-ids: '18323104556'
+                  merge-multiple: true
+                  github-token: ${{ github.token }}
+                  path: candidate/release
+            - uses: actions/download-artifact@v4
+              with:
+                  run-id: '52951007539'
+                  artifact-ids: '18324844363'
+                  merge-multiple: true
+                  github-token: ${{ github.token }}
+                  path: candidate/validation
+            - name: Verify original package bytes and replay native observations
+              run: |
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {readFile,writeFile} from 'node:fs/promises';
+                  import {hashFile} from './scripts/lib/staged-artifact-gate.mjs';
+                  const records={};
+                  for(const [name,hash] of [
+                      ['Diagnostic-Hub-linux-x64.AppImage',process.env.APPIMAGE_SHA256],
+                      ['Diagnostic-Hub-linux-x64.tar.gz',process.env.FOLDER_SHA256],
+                      ['linux-build-info.json',process.env.INFO_SHA256],
+                  ]){
+                      const {sha256,bytes}=await hashFile('candidate/release/'+name);
+                      assert.equal(sha256,hash);
+                      if(name.endsWith('.json')) {
+                          const record=JSON.parse(await readFile('candidate/release/'+name));
+                          assert.equal(record.commit,process.env.CANDIDATE);
+                          assert.equal(record.version,'0.6.0');
+                      } else records[name]={bytes,sha256};
+                  }
+                  await writeFile('verified/managed-expected.json',JSON.stringify({version:'0.6.0',sourceCommit:process.env.CANDIDATE,
+                    sourceTree:process.env.TREE,runId:process.env.ORIGINAL_INSTALLER_RUN,runAttempt:process.env.ORIGINAL_INSTALLER_ATTEMPT,artifacts:records})+'\n',{flag:'wx'});
+                  JS
+                  node scripts/ci/read-same-run-linux-observations.mjs
+                  python3 -I -B scripts/ci/replay-staged-managed-appimage.py verified/managed.zip verified/18325636171.json verified/managed-expected.json > verified/managed-readback.json
+                  cp candidate/validation/*-all-folder-case-readback.json verified/
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: b497040-linux-installer-authenticated-readbacks
+                  path: verified/*.json
+                  if-no-files-found: error
+                  retention-days: 30
