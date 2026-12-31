@@ -2,7 +2,7 @@ name: Observe interrupted Repair on the staged native Mac installers
 
 on:
     push:
-        branches: [ci/v060-macos-hard-interruption-f133128]
+        branches: [ci/v060-macos-hard-interruption-retake]
 
 permissions:
     actions: read
@@ -10,6 +10,7 @@ permissions:
 
 jobs:
     interrupt-repair:
+        name: Interrupted Repair on ${{ matrix.arch }}
         if: >-
             github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
             github.event.before == '0000000000000000000000000000000000000000' &&
@@ -47,7 +48,7 @@ jobs:
             - uses: actions/checkout@v6
               with:
                   persist-credentials: false
-                  fetch-depth: 2
+                  fetch-depth: 3
             - uses: actions/checkout@v6
               with:
                   ref: f133128d3a0ccc5488011438a469ea22ab6d2f9b
@@ -65,9 +66,9 @@ jobs:
             - name: Kill the owned Repair session after the real activation swap and observe recovery
               run: python3 -I -B scripts/ci/macos-hard-interruption.py
             - uses: actions/upload-artifact@v4
-              if: always()
+              if: ${{ !cancelled() }}
               with:
                   name: frozen-macos-interrupted-repair-${{ matrix.arch }}
                   path: ${{ runner.temp }}/hub-macos-hard-interruption-evidence/
-                  if-no-files-found: error
+                  if-no-files-found: warn
                   retention-days: 30

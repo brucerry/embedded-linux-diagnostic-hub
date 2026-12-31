@@ -53,6 +53,8 @@ def stage():
         with ZipFile(carrier) as archive:
             for name in (asset, asset + '.sha256', supplemental):
                 found = [entry for entry in archive.infolist() if PurePosixPath(entry.filename).name == name]
+                if name == supplemental:
+                    found = [entry for entry in found if PurePosixPath(entry.filename).parts[-2:] == ('release', name)]
                 assert len(found) == 1, name
                 member, = found
                 source = PurePosixPath(member.filename)
