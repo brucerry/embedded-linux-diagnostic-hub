@@ -294,8 +294,9 @@ if (mode === 'build-setup') {
         if (lane.platform === 'win32') {
             const executable = path.join(release, 'Diagnostic-Hub.exe');
             await identity('portable-runtime-identity', executable, 'Diagnostic-Hub.exe');
-            await desktop('portable-desktop', executable);
-            await windows('portable-native-windows', executable);
+            const portable = { HUB_TEST_WINDOWS_PORTABLE: '1' };
+            await desktop('portable-desktop', executable, portable);
+            await windows('portable-native-windows', executable, portable);
             await run('portable-host', [
                 'powershell.exe',
                 '-NoProfile',

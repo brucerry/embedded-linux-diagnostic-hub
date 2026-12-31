@@ -1,7 +1,7 @@
 import { _electron as electron, expect } from '@playwright/test';
 import { createHash, generateKeyPairSync } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { Server } from 'ssh2';
@@ -13,9 +13,10 @@ import { DEVICE_CLOCK_COMMAND } from '../shared/diagnostics/device-clock';
 import { clockOutput } from './fixtures/device-clock';
 import { nativeWindowCycles } from './native-window-cycles';
 import { captureNativeScreenshot } from './fixtures/native-capture';
+import { launchWindowsPortableDesktop } from './fixtures/windows-portable-desktop';
 
 async function main() {
-    const temporary = await mkdtemp(path.join(tmpdir(), 'diagnostic-hub-smoke-'));
+    const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'diagnostic-hub-smoke-')));
     const reportFile = path.join(temporary, 'report.json');
     const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
         format: 'pem',
@@ -83,8 +84,23 @@ async function main() {
     );
     // Playwright prepends inspector arguments, so extraction cannot rely on the first CLI flag.
     if (process.env.HUB_TEST_APPIMAGE) electronEnvironment.APPIMAGE_EXTRACT_AND_RUN = '1';
-    const desktop = await electron
-        .launch({
+    const portable = process.env.HUB_TEST_WINDOWS_PORTABLE === '1';
+    const launch = async () => {
+        const executable = process.env.HUB_TEST_EXECUTABLE;
+        if (portable) {
+            if (process.platform !== 'win32' || !executable || process.env.HUB_TEST_SANDBOX !== '1')
+                throw Error(
+                    'The native Windows portable probe requires a staged sandboxed executable.',
+                );
+            const { version } = JSON.parse(await readFile('package.json', 'utf8'));
+            return launchWindowsPortableDesktop({
+                executable,
+                version,
+                profile: temporary,
+                env: electronEnvironment,
+            });
+        }
+        return electron.launch({
             chromiumSandbox: Boolean(process.env.HUB_TEST_SANDBOX),
             executablePath: process.env.HUB_TEST_EXECUTABLE,
             args: [
@@ -103,12 +119,14 @@ async function main() {
             ],
             env: electronEnvironment,
             timeout: 30_000,
-        })
-        .catch(async (error: unknown) => {
-            await new Promise<void>((resolve) => server.close(() => resolve()));
-            await rm(temporary, { recursive: true, force: true });
-            throw error;
         });
+    };
+    const desktop = await launch().catch(async (error: unknown) => {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        // An unbound wrapper may still own this profile on a failed attachment.
+        if (!portable) await rm(temporary, { recursive: true, force: true });
+        throw error;
+    });
     const configureStates: string[] = [];
     let configureBuffer = '';
     if (process.env.HUB_GNOME_ISOLATED === '1' && process.env.HUB_GNOME_BACKEND === 'wayland')

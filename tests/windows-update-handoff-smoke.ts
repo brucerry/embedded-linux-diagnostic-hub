@@ -8,122 +8,15 @@ import http from 'node:http';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+    armWindowsExitObserver,
+    normalQuitExpression,
+    portableIdentity,
     portableInspectorEvaluate,
     reservePortableDebugPort,
     waitPortableDebugger,
+    type PortableIdentity,
 } from './windows-portable-inspector';
 
-interface PortableIdentity {
-    pid: number;
-    parent: number;
-    packaged: boolean;
-    ready: boolean;
-    version: string;
-    wrapper: string | undefined;
-    executable: string;
-}
-const identityExpression =
-    '(() => { const { app } = require("electron"); return {' +
-    'pid: process.pid, parent: process.ppid, packaged: app.isPackaged, ready: app.isReady(),' +
-    'version: app.getVersion(), wrapper: process.env.PORTABLE_EXECUTABLE_FILE, executable: process.execPath }; })()';
-const normalQuitExpression =
-    '(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); return true; })()';
-
-async function portableIdentity(url: string, version: string, wrapper: string, parent?: number) {
-    // Before Electron applies package.json, getVersion can expose the four-part PE resource.
-    // Wait for initialization, then require the exact selected application version.
-    await expect
-        .poll(() => portableInspectorEvaluate<boolean>(url, 'require("electron").app.isReady()'), {
-            timeout: 10000,
-        })
-        .toBe(true);
-    const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
-    assert.equal(facts.ready, true);
-    assert.equal(facts.packaged, true);
-    assert.equal(facts.version, version);
-    assert.ok(Number.isSafeInteger(facts.pid) && facts.pid > 0);
-    assert.ok(Number.isSafeInteger(facts.parent) && facts.parent > 0 && facts.parent !== facts.pid);
-    if (parent !== undefined) assert.equal(facts.parent, parent, 'Inspector is not wrapper child.');
-    assert.ok(facts.wrapper && path.isAbsolute(facts.wrapper));
-    assert.ok(facts.executable && path.isAbsolute(facts.executable));
-    facts.executable = await realpath(facts.executable);
-    assert.equal((await realpath(facts.wrapper)).toLowerCase(), wrapper.toLowerCase());
-    return facts;
-}
-
-/** Wait on an OS handle held before requesting quit; PID reuse/cached handles cannot pass. */
-async function armWindowsExitObserver(
-    facts: PortableIdentity,
-    notBefore: number,
-    notAfter: number,
-) {
-    const bound = 'WINDOWS_PORTABLE_MAIN_HANDLE_BOUND';
-    const observer = spawn(
-        'powershell.exe',
-        [
-            '-NoLogo',
-            '-NoProfile',
-            '-NonInteractive',
-            '-File',
-            path.resolve('tests/windows-portable-exit-observer.ps1'),
-            '-TargetPid',
-            String(facts.pid),
-            '-ExpectedExecutable',
-            facts.executable,
-            '-NotBeforeMs',
-            String(notBefore),
-            '-NotAfterMs',
-            String(notAfter),
-        ],
-        { shell: false, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true },
-    );
-    let output = '',
-        invalid = false;
-    const finished = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
-        (resolve) => {
-            observer.once('error', () => resolve({ code: null, signal: null }));
-            observer.once('close', (code, signal) => resolve({ code, signal }));
-        },
-    );
-    await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(
-            () => reject(Error('Windows exit observer did not bind a handle.')),
-            8000,
-        );
-        const finish = (error?: Error) => {
-            clearTimeout(timer);
-            if (error) reject(error);
-            else resolve();
-        };
-        observer.stdout!.on('data', (chunk: Buffer) => {
-            if (invalid) return;
-            if (output.length + chunk.length > 512) {
-                invalid = true;
-                finish(Error('Windows exit observer exceeded its output bound.'));
-                return;
-            }
-            output += chunk.toString('utf8');
-            if (output.startsWith(bound + '\r\n') || output.startsWith(bound + '\n')) finish();
-        });
-        void finished.then(() =>
-            finish(Error('Windows exit observer ended before handle binding.')),
-        );
-    });
-    return async () => {
-        const { code, signal } = await finished;
-        assert.equal(invalid, false);
-        assert.equal(signal, null);
-        const lines = output.trimEnd().split(/\r?\n/);
-        assert.equal(lines[0], bound);
-        assert.equal(lines.length, 2);
-        if (code === 78 && lines[1] === 'WINDOWS_PORTABLE_MAIN_HANDLE_STILL_ACTIVE')
-            throw Error('Owned Windows main process is still active after ordinary quit.');
-        if (code === 79 && lines[1] === 'WINDOWS_PORTABLE_MAIN_EXIT_NONZERO')
-            throw Error('Owned Windows main process exited with a nonzero code.');
-        assert.equal(code, 0, 'Windows exit observer did not provide a normal exit verdict.');
-        assert.equal(lines[1], 'WINDOWS_PORTABLE_MAIN_EXIT_ZERO');
-    };
-}
 async function main() {
     if (process.platform !== 'win32')
         throw Error('Windows packaged handoff test requires Windows.');
