@@ -8,17 +8,15 @@ import { attachTerminalFixture, terminalFixtureState } from './terminal';
 import { DEVICE_CLOCK_COMMAND } from '../../shared/diagnostics/device-clock';
 import { clockOutput } from './device-clock';
 
-export async function gatewayFixture(
-    idleMs?: number,
-    options: {
-        attachShell?: (session: Session) => void;
-        probeDelayMs?: number;
-        authenticationDelayMs?: number;
-        probeOutput?: { stdout: string; stderr: string };
-        origin?: string;
-        exec?: (command: string, channel: ServerChannel) => boolean;
-    } = {},
-) {
+type TargetOptions = {
+    attachShell?: (session: Session) => void;
+    probeDelayMs?: number;
+    authenticationDelayMs?: number;
+    probeOutput?: { stdout: string; stderr: string };
+    exec?: (command: string, channel: ServerChannel) => boolean;
+};
+
+export async function gatewaySshTarget(options: TargetOptions = {}) {
     const key = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
         format: 'pem',
         type: 'pkcs1',
@@ -137,10 +135,41 @@ export async function gatewayFixture(
     });
     await new Promise<void>((resolve) => sshServer.listen(0, '127.0.0.1', resolve));
     const sshPort = (sshServer.address() as { port: number }).port;
+    return {
+        clock,
+        terminal,
+        privateKey,
+        passphrase,
+        pinned,
+        options: {
+            host: '127.0.0.1',
+            port: sshPort,
+            username: 'engineer',
+            auth: 'password' as const,
+            password: 'device-test-password',
+            expectedFingerprint: pinned,
+        },
+        authentications: () => authentications,
+        connectedSessions: () => connectedSessions,
+        probeExecutions: () => probeExecutions,
+        close: () => new Promise<void>((resolve) => sshServer.close(() => resolve())),
+    };
+}
+
+export async function gatewayFixture(
+    idleMs?: number,
+    options: TargetOptions & { origin?: string } = {},
+) {
+    const target = await gatewaySshTarget(options);
     const token = 'test-gateway-token-32-characters-minimum';
     const origins = [options.origin ?? process.env.HUB_TEST_ORIGIN ?? 'http://127.0.0.1:5173'];
-    const targets = [{ host: '127.0.0.1', port: sshPort, fingerprint: pinned }];
-    const gateway = createGateway({ token, origins, targets, idleMs });
+    const { host, port, expectedFingerprint } = target.options;
+    const gateway = createGateway({
+        token,
+        origins,
+        targets: [{ host, port, fingerprint: expectedFingerprint }],
+        idleMs,
+    });
     await new Promise<void>((resolve) => gateway.server.listen(0, '127.0.0.1', resolve));
     const url = `http://127.0.0.1:${(gateway.server.address() as { port: number }).port}`;
     const request = async (
@@ -164,28 +193,13 @@ export async function gatewayFixture(
             return gateway.ownershipSnapshot;
         },
         closeGateway: gateway.close,
-        clock,
-        terminal,
+        ...target,
         token,
-        privateKey,
-        passphrase,
-        pinned,
         url,
-        options: {
-            host: '127.0.0.1',
-            port: sshPort,
-            username: 'engineer',
-            auth: 'password' as const,
-            password: 'device-test-password',
-            expectedFingerprint: pinned,
-        },
         request,
-        authentications: () => authentications,
-        connectedSessions: () => connectedSessions,
-        probeExecutions: () => probeExecutions,
         close: async () => {
             await gateway.close();
-            await new Promise<void>((resolve) => sshServer.close(() => resolve()));
+            await target.close();
         },
     };
 }
