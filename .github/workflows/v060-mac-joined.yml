@@ -1,0 +1,75 @@
+name: Rehearse stock Mac installation, normal window actions and installer receipt readback
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-applejoin-*
+permissions:
+    contents: read
+    actions: read
+jobs:
+    observe-installers:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 90
+        env:
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+            LANE: darwin-${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+            - name: Observe SIGKILL and replay native Repair from the exact staged ZIP
+              timeout-minutes: 12
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/macos-hard-interruption.py
+                  node scripts/ci/read-macos-interrupted-repair.mjs
+            - name: Exercise the nine installer cases and replay process retirement
+              timeout-minutes: 25
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/observe-macos-installer-processes.py
+                  node --import tsx scripts/macos-hosted-installer-lifecycle.mjs --verify-offline-process-observation
+            - name: Retain the complete installer observations without archiving app packages
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: macos-installer-observation-${{ matrix.arch }}
+                  path: validation/macos-installer/
+                  if-no-files-found: error
+                  retention-days: 30
+            - uses: actions/download-artifact@v4
+              with:
+                  name: macos-installer-observation-${{ matrix.arch }}
+                  path: raw-installer
+            - name: Replay the original native archive on its owner before the build is retired
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  node scripts/ci/assemble-installer.mjs prepare "$LANE" raw-installer review-installer
+                  node scripts/ci/assemble-installer.mjs check "$LANE" review-installer
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: diagnostic-installer-review-darwin-${{ matrix.arch }}
+                  path: review-installer
+                  if-no-files-found: error
+                  retention-days: 14
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
