@@ -794,6 +794,13 @@ test('Capture frame codecs preserve the exact view and verify canonical text', (
         ' /w==',
         '**',
         'AA==AA==',
+        'ＡＡ==',
+        'A A=',
+        'Zg==    ',
+        'Zg==\0\0\0\0',
+        'Zg==\r\n\r\n',
+        '====',
+        'Zm9v!!!!',
         Buffer.alloc(CAPTURE_STORAGE.frameBytes + 1).toString('base64'),
     ])
         assert.throws(() => base64Bytes(bad), CaptureStorageError);
