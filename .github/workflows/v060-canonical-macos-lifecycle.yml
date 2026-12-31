@@ -1,0 +1,76 @@
+name: Test the canonical macOS installer and shipped functions
+
+on:
+    push:
+        branches: [ci/v060-canonical-macos-lifecycle]
+
+permissions:
+    contents: read
+
+jobs:
+    test:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 55
+        env:
+            CANDIDATE: c2adedca1609f82992ac427062fd6370bc723354
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - name: Verify the candidate and workflow bindings
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+            - uses: ./candidate/.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-dir: candidate
+                  source-sha: ${{ env.CANDIDATE }}
+                  installer-observation-only: 'true'
+            - name: Replay the canonical nine-case installer suite on this build
+              timeout-minutes: 26
+              working-directory: candidate
+              run: GITHUB_WORKSPACE="$PWD" GITHUB_SHA="$CANDIDATE" node --import tsx scripts/macos-hosted-installer-lifecycle.mjs
+            - name: Exercise the installed package and normal LaunchServices
+              timeout-minutes: 15
+              working-directory: candidate
+              run: GITHUB_SHA="$CANDIDATE" node tests/macos-installer-smoke.mjs
+            - name: Verify packaged SSH, trust, reports, updates and native windows
+              timeout-minutes: 12
+              working-directory: candidate
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              run: node --import tsx tests/desktop-smoke.ts
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: macos-canonical-installer-and-function-evidence-${{ matrix.arch }}
+                  path: |
+                      candidate/validation/macos-installer/
+                      candidate/test-results/native-window-*-state.json
+                      candidate/release/macos-build-info-${{ matrix.arch }}.json
+                  if-no-files-found: warn
+                  retention-days: 14
