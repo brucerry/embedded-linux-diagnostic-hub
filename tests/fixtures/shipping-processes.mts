@@ -14,6 +14,37 @@ import type { QualificationDriver } from './memory-resource-core';
 export type Sample = Awaited<ReturnType<QualificationDriver['sampleProcesses']>>[number];
 export type Mode = 'normal' | 'forced';
 
+// Windows retains the creating PID after the parent exits. A pre-existing
+// process can point at a *later* unrelated instance of that PID. In both
+// observers we snapshot before spawning the first owned root. Break only
+// the impossible edge, never remove a process or forget a tracked instance.
+export function windowsAncestry(before: ProcessRow[]) {
+    const initial = new Map(before.map((row) => [row.pid, { ...row }]));
+    assert.equal(initial.size, before.length, 'Ambiguous Windows process baseline.');
+    const instant = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{7}Z$/;
+    return (rows: ProcessRow[]) => {
+        const live = new Map(rows.map((row) => [row.pid, row]));
+        assert.equal(live.size, rows.length, 'Ambiguous Windows process snapshot.');
+        return rows.map((row) => {
+            const previous = initial.get(row.pid);
+            const parent = live.get(row.parent);
+            if (
+                previous &&
+                parent &&
+                row.pid !== row.parent &&
+                previous.created === row.created &&
+                previous.parent === row.parent &&
+                initial.get(row.parent)?.created !== parent.created &&
+                instant.test(row.created) &&
+                instant.test(parent.created) &&
+                row.created < parent.created
+            )
+                return { ...row, parent: 0 };
+            return row;
+        });
+    };
+}
+
 // Reuse one bounded read-only CIM projection on Windows. Starting another shell every
 // quarter second obscures the application being measured and perturbs its working set.
 export async function processTable() {
@@ -88,14 +119,26 @@ while ($null -ne [Console]::ReadLine()) {
         (current ??= sample().finally(() => {
             current = undefined;
         }));
+    let projection: ReturnType<typeof windowsAncestry> | undefined;
     try {
-        await read();
+        const before = await read();
+        if (!mac) projection = windowsAncestry(before);
     } catch (error) {
         child.stdin.end();
         throw error;
     }
+    let observedReuse = false;
     return {
-        read,
+        read: async () => {
+            const rows = await read();
+            if (!projection) return rows;
+            const values = projection(rows);
+            if (!observedReuse && values.some((r, i) => r !== rows[i])) {
+                observedReuse = true;
+                console.log('Observed a pre-launch Windows process with a reused parent PID.');
+            }
+            return values;
+        },
         close: async () => {
             child.stdin.end();
             assert.deepEqual(await Promise.race([exit, wait(8000, null, { ref: false })]), [
