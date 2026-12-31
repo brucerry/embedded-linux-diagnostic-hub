@@ -1,0 +1,132 @@
+name: Measure the staged f133128 Web and Gateway user workload
+
+on:
+    push:
+        branches: [ci/v060-staged-user-soaks-f133128]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+    CANDIDATE_TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+    BUILD_RUN: '52901254458'
+    BUILD_JOB: '163776322507'
+    BUILD_HEAD: 6970fbf88ed4e4e355769fa9f068f8eb34b03480
+    ARTIFACT: '18303388209'
+    CARRIER_SHA256: 7212e87fdbf0938888ede6e33aea51bbf07f60bbf788a0d73c9313bf53b1b93b
+    CARRIER_BYTES: '532956'
+
+jobs:
+    browser:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 50
+        strategy:
+            fail-fast: false
+            matrix:
+                engine: [chromium, firefox, webkit]
+                mode: [normal, forced]
+        env:
+            ENGINE: ${{ matrix.engine }}
+            GC_MODE: ${{ matrix.mode }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 7
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Bind the observer to the frozen source and install its dependencies
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD~6)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD~6^{tree})" = "$CANDIDATE_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npx --no-install playwright install --with-deps "$ENGINE"
+                  node scripts/build-portable-web.mjs
+            - name: Verify the producing job and the exact carrier for both archives
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  mkdir -m 700 "$evidence"
+                  gh api "$endpoint/jobs/$BUILD_JOB" > "$evidence/build-job.json"
+                  jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" --arg job "$BUILD_JOB" '
+                      (.id|tostring) == $job and (.run_id|tostring) == $run
+                      and .run_attempt == 1 and .head_sha == $head and .name == "web"
+                      and .conclusion == "success"
+                      and any(.steps[]; .name == "Build the shipping Web and Gateway archives" and .conclusion == "success")
+                  ' "$evidence/build-job.json" >/dev/null
+                  gh api "$endpoint/artifacts/$ARTIFACT" > "$evidence/artifact-service.json"
+                  jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" --arg id "$ARTIFACT" \
+                      --arg size "$CARRIER_BYTES" --arg sha "sha256:$CARRIER_SHA256" '
+                      (.id|tostring) == $id and (.size_in_bytes|tostring) == $size
+                      and (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $head
+                      and .workflow_run.repository_id == 1405501450 and .workflow_run.head_repository_id == 1405501450
+                      and .name == "web-shipped-functions" and .expired == false and .digest == $sha
+                  ' "$evidence/artifact-service.json" >/dev/null
+                  carrier="$RUNNER_TEMP/shipping-input.zip"
+                  timeout 25s gh api "$endpoint/artifacts/$ARTIFACT/zip" 2>/dev/null \
+                      | head -c "$((CARRIER_BYTES + 1))" > "$carrier"
+                  test "$(wc -c < "$carrier")" -eq "$CARRIER_BYTES"
+                  printf '%s  %s\n' "$CARRIER_SHA256" "$carrier" | sha256sum -c -
+                  mkdir -m 700 release
+                  for member in Diagnostic-Hub-{Web-0.6.0.zip,Gateway-0.6.0.tar.gz}{,.sha256}; do
+                      unzip -p "$carrier" "release/$member" > "release/$member"
+                      test -s "release/$member"
+                  done
+                  (cd release && sha256sum --check --strict *.sha256)
+                  cp release/*.sha256 "$evidence/"
+            - name: Install the shipping Node entry in private storage
+              run: |
+                  set -euo pipefail
+                  gateway="$PWD/release/Diagnostic-Hub-Gateway-0.6.0.tar.gz"
+                  install_root=$(mktemp -d "$RUNNER_TEMP/shipping-gateway.XXXXXXXX")
+                  cert=$(mktemp -d "$RUNNER_TEMP/gateway-test-tls.XXXXXXXX")
+                  tar -xzf "$gateway" -C "$install_root"
+                  (cd "$install_root" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund \
+                      && node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs")
+                  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+                      -addext subjectAltName=IP:127.0.0.1 -keyout "$cert/key.pem" -out "$cert/cert.pem" 2>/dev/null
+                  {
+                      printf 'HUB_STOCK_GATEWAY_ROOT=%s\n' "$install_root"
+                      printf 'HUB_STOCK_GATEWAY_CERT_ROOT=%s\n' "$cert"
+                      printf 'HUB_STOCK_GATEWAY_ARCHIVE=%s\n' "$gateway"
+                      printf 'HUB_STOCK_GATEWAY_SHA256=%s\n' "$(cut -d ' ' -f 1 "$gateway.sha256")"
+                  } >> "$GITHUB_ENV"
+            - name: Capture real user cycles against the unchanged staged pair in one browser
+              timeout-minutes: 41
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  web="$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"
+                  web_sha=$(cut -d ' ' -f 1 "$web.sha256")
+                  test "$web_sha" = 1dc2ceb97b4e8b764d93f51dca6a92365c4c810af81adbc15a0b1488a8d4585c
+                  test "$HUB_STOCK_GATEWAY_SHA256" = d063f63a273d2be8e726c69d4614858f8d76322299c9ff616b2caf9ca2f021ce
+                  node --import tsx tests/staged-web-soak.mts "$web" "$web_sha" "$ENGINE" "$GC_MODE" "$evidence/soak.json"
+                  jq -e --arg sha "$web_sha" --arg mode "$GC_MODE" '
+                      .archive.sha256 == $sha and .mode == $mode
+                      and .measurement.window.warmupEndMs - .measurement.window.warmupStartMs >= 300000
+                      and .measurement.window.measuredEndMs - .measurement.window.measuredStartMs >= 1800000
+                      and .measurement.window.completedCycles >= 100
+                      and .observedBrowserProcessesRetired and .gatewayClosure.normalGatewayExit
+                      and .releaseAcceptance == false
+                  ' "$evidence/soak.json"
+                  printf '%s  %s\n' "$(jq -r .timelineSHA256 "$evidence/soak.json")" "$evidence/soak.json.cycles.jsonl" | sha256sum -c -
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-web-soak-f133128-${{ matrix.engine }}-${{ matrix.mode }}
+                  path: ${{ runner.temp }}/web-gateway-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
