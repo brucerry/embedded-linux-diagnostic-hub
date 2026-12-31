@@ -17,7 +17,17 @@ import {
 } from '../scripts/lib/shipping-sensitivity.mjs';
 import { applicableMetrics } from '../scripts/lib/shipping-census.mjs';
 import { memoryMetrics } from '../scripts/lib/memory-assessment.mjs';
-import { shippingKinds } from '../scripts/lib/shipping-workload.mjs';
+import { readFile } from 'node:fs/promises';
+import { runnerFor, pairNumbers } from '../scripts/lib/shipping-calibration.mjs';
+import { PRODUCT_SOAK_TIMING } from '../scripts/lib/product-soak-contract.mjs';
+import {
+    shippingKinds,
+    shippingProfile,
+    supportedModes,
+    shippingCases,
+    shippingScope,
+    phaseCount,
+} from '../scripts/lib/shipping-workload.mjs';
 
 const hash = (s: string) => reviewSubject(Buffer.from(s)).sha256;
 test('A product budget review cannot replace the independent final result signature', () => {
@@ -205,3 +215,41 @@ for (const kind of shippingKinds) {
         }
     });
 }
+
+test('Published qualification matrix matches every shipping target, case, control and timing', async () => {
+    const matrix = JSON.parse(await readFile('docs/memory-qualification-matrix.json', 'utf8'));
+    const products = shippingKinds.map((kind) => {
+        const scope = shippingScope(kind);
+        const storageCase = scope.startsWith('desktop-')
+            ? 'native-stale-catalog-rebuild'
+            : 'versionchange';
+        const expected = [
+            ...matrix.requiredCoverage.map((name: string) =>
+                name === 'versionchange' ? storageCase : name,
+            ),
+            ...matrix.viewerCoverage,
+        ].sort();
+        assert.equal(expected.length, 45);
+        assert.deepEqual(shippingCases(kind), expected);
+        return {
+            kind,
+            scope,
+            runner: runnerFor(kind),
+            requiredCaseCount: expected.length,
+            storageCase,
+        };
+    });
+    assert.equal(products.length * supportedModes.length, 18);
+    assert.equal(pairNumbers.length, 10);
+    assert.deepEqual(matrix.shipping, {
+        workflow: '.github/workflows/qualify-products.yml',
+        profile: shippingProfile,
+        modes: supportedModes,
+        pairsPerMode: pairNumbers.length,
+        observers: ['250ms', 'disabled'],
+        cycles: phaseCount,
+        timing: PRODUCT_SOAK_TIMING,
+        controls: stockControls,
+        products,
+    });
+});
