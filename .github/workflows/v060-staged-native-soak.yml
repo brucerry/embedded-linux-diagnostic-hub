@@ -1,0 +1,160 @@
+name: Measure f133128 native user workloads in both GC modes
+
+on:
+    push:
+        branches: [ci/v060-staged-native-soaks-f133128]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    automation:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 55
+        name: Staged ${{ matrix.lane }} · ${{ matrix.mode }} GC
+        strategy:
+            fail-fast: false
+            matrix:
+                lane: [linux-appimage, linux-folder, windows-portable, macos-arm64, macos-x64]
+                mode: [normal, forced]
+                include:
+                    - lane: linux-appimage
+                      runner: ubuntu-22.04
+                      archive: Diagnostic-Hub-linux-x64.AppImage
+                      run: '52901254458'
+                      job: '163776322424'
+                      build: 6970fbf88ed4e4e355769fa9f068f8eb34b03480
+                      artifact: '18303903856'
+                      digest: 92d9c652392c68eabddd397393674f2bbe1d6c0b852a768f3a39cf416aefc962
+                    - lane: linux-folder
+                      runner: ubuntu-22.04
+                      archive: Diagnostic-Hub-linux-x64.tar.gz
+                      run: '52901254458'
+                      job: '163776322424'
+                      build: 6970fbf88ed4e4e355769fa9f068f8eb34b03480
+                      artifact: '18303903856'
+                      digest: 92d9c652392c68eabddd397393674f2bbe1d6c0b852a768f3a39cf416aefc962
+                    - lane: windows-portable
+                      runner: windows-latest
+                      archive: Diagnostic-Hub.exe
+                      run: '52902009440'
+                      job: '163778780732'
+                      build: ec796d1fd46a49e7a490cdeccd5ffbce9c99ee1e
+                      artifact: '18304876747'
+                      digest: 96eff33e3d98e71c76c62fdc34d9cd4b627b11c822571add815f292e39b74532
+                    - lane: macos-arm64
+                      runner: macos-15
+                      archive: Diagnostic-Hub-macos-arm64.zip
+                      run: '52901770752'
+                      job: '163778006640'
+                      build: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+                      artifact: '18304432122'
+                      digest: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                    - lane: macos-x64
+                      runner: macos-15-intel
+                      archive: Diagnostic-Hub-macos-x64.zip
+                      run: '52901770752'
+                      job: '163778007062'
+                      build: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+                      artifact: '18305396422'
+                      digest: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
+        env:
+            ARCHIVE: ${{ matrix.archive }}
+            GC_MODE: ${{ matrix.mode }}
+            BUILD_RUN: ${{ matrix.run }}
+            BUILD_JOB: ${{ matrix.job }}
+            BUILD_HEAD: ${{ matrix.build }}
+            CARRIER_ID: ${{ matrix.artifact }}
+            CARRIER_SHA256: ${{ matrix.digest }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 8
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify the frozen artifact source and install the observer dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD~7)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  test "$(git rev-parse 'HEAD~7^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Verify and stage the exact previously selected native package
+              shell: bash
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  sha=$(python3 -I -B scripts/ci/stage-native-automation-input.py "$ARCHIVE" shipping-input)
+                  printf 'HUB_SELECTED_ARCHIVE_SHA256=%s\n' "$sha" >> "$GITHUB_ENV"
+            - name: Verify repeated native operations before collecting both timing phases
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  asset="$PWD/shipping-input/$ARCHIVE"
+                  executable="$asset"
+                  case "$RUNNER_OS/$ARCHIVE" in
+                      Linux/*.tar.gz)
+                          mkdir -m 700 "$PWD/shipping-input/folder"
+                          tar --no-same-owner --no-same-permissions -xzf "$asset" -C "$PWD/shipping-input/folder"
+                          executable="$PWD/shipping-input/folder/Diagnostic-Hub-linux-x64/AppRun"
+                          ;;
+                      Linux/*.AppImage)
+                          chmod 0700 "$executable"
+                          ;;
+                      macOS/*.zip)
+                          mkdir -m 700 "$PWD/shipping-input/bundle"
+                          /usr/bin/ditto -x -k "$asset" "$PWD/shipping-input/bundle"
+                          executable="$PWD/shipping-input/bundle/Diagnostic Hub.app/Contents/MacOS/Diagnostic Hub"
+                          ;;
+                      Windows/*.exe)
+                          physical=$(node -e 'const f=require("node:fs"),p=require("node:path");console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,"hub-native-"))))')
+                          export TEMP="$physical" TMP="$physical" TMPDIR="$physical"
+                          asset=$(cygpath -w "$asset")
+                          executable="$asset"
+                          ;;
+                      *) exit 2 ;;
+                  esac
+                  mkdir native-automation-evidence
+                  run_native() {
+                      if [ "$RUNNER_OS" = Linux ]; then
+                          xvfb-run -a node "$@"
+                      else
+                          node "$@"
+                      fi
+                  }
+                  run_native --import tsx tests/staged-native-soak.mts \
+                      "$asset" "$executable" "$HUB_SELECTED_ARCHIVE_SHA256" "$GC_MODE" "native-automation-evidence/preflight.json" --preflight
+                  run_native --import tsx tests/staged-native-soak.mts \
+                      "$asset" "$executable" "$HUB_SELECTED_ARCHIVE_SHA256" "$GC_MODE" "native-automation-evidence/soak.json"
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import fs from 'node:fs/promises';
+                  import { createHash } from 'node:crypto';
+                  import { validateSoakMeasurementWindow } from './scripts/lib/product-soak-contract.mjs';
+                  const report = JSON.parse(await fs.readFile('native-automation-evidence/soak.json', 'utf8'));
+                  assert.equal(report.archive.sha256, process.env.HUB_SELECTED_ARCHIVE_SHA256);
+                  assert.equal(report.gcMode, process.env.GC_MODE);
+                  assert.equal(report.normalExit, true);
+                  assert.equal(report.observedProcessesRetired, true);
+                  assert.equal(report.releaseAcceptance, false);
+                  validateSoakMeasurementWindow(report.measurement.window);
+                  const timeline = await fs.readFile('native-automation-evidence/soak.json.cycles.jsonl');
+                  assert.equal(report.timelineSHA256, createHash('sha256').update(timeline).digest('hex'));
+                  JS
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-native-soak-f133128-${{ matrix.lane }}-${{ matrix.mode }}
+                  path: native-automation-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
