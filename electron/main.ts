@@ -663,7 +663,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         registerHandler('hub:disconnect', async () => {
             if (connectionAttempts.busy || ssh.isCollecting)
                 throw new Error('Wait for the current connection or collection to finish.');
-            ssh.clear();
+            await ssh.disconnectDesktop();
         });
         registerHandler('hub:terminal-open', (request) => {
             if (update.active || updateOwnership.active || connectionAttempts.busy)

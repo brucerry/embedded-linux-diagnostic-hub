@@ -78,7 +78,8 @@ export function classifyExit(code: number | null): ProbeResult['status'] {
 }
 
 export class SshSession {
-    private client: Client | null = null;
+    private client: OwnedSshClient | null = null;
+    private desktopRetirement?: Promise<void>;
     private connections = new Set<OwnedSshClient>();
     private pendingOperations = new Set<Promise<unknown>>();
     private trackOperation<T>(task: Promise<T>): Promise<T> {
@@ -265,6 +266,8 @@ export class SshSession {
     constructor(private readonly onDisconnected: () => void = () => {}) {}
 
     assertCanReplaceConnection() {
+        if (this.desktopRetirement)
+            throw new ConnectionFailure('cleanup', 'Wait for the terminal to disconnect.');
         if (this.streams.transportLossPending)
             throw new ConnectionFailure(
                 'cleanup',
@@ -402,7 +405,13 @@ export class SshSession {
     // SSH2 sends the terminal channel close on the same transport that disconnect destroys.
     async retireGatewayTerminals(): Promise<void> {
         this.gatewayTerminalRetiring = true;
-        const terminals = [...this.terminals];
+        return this.drainTerminals(
+            [...this.terminals],
+            'Gateway terminal retirement was not acknowledged.',
+        );
+    }
+
+    private async drainTerminals(terminals: SshTerminal[], message: string) {
         if (!terminals.length) return;
         let deadline: ReturnType<typeof setTimeout> | undefined;
         try {
@@ -410,10 +419,7 @@ export class SshSession {
             await Promise.race([
                 Promise.all(terminals.map((terminal) => terminal.join())),
                 new Promise<never>((_, reject) => {
-                    deadline = setTimeout(
-                        () => reject(Error('Gateway terminal retirement was not acknowledged.')),
-                        TERMINAL_STALL_MS,
-                    );
+                    deadline = setTimeout(() => reject(Error(message)), TERMINAL_STALL_MS);
                 }),
             ]);
         } finally {
@@ -421,7 +427,35 @@ export class SshSession {
         }
     }
 
+    // Explicit desktop disconnect must allow the terminal channel close to
+    // complete on the same transport. Revoke public access immediately, and
+    // capture that exact client so delayed cleanup cannot close its replacement.
+    disconnectDesktop(): Promise<void> {
+        if (this.desktopRetirement) return this.desktopRetirement;
+        const terminals = [...this.terminals];
+        const client = this.detach();
+        const retirement = (async () => {
+            try {
+                await this.drainTerminals(
+                    terminals,
+                    'Desktop terminal retirement was not acknowledged.',
+                );
+            } finally {
+                client?.destroy();
+            }
+            await client?.owners.join();
+        })().finally(() => {
+            if (this.desktopRetirement === retirement) this.desktopRetirement = undefined;
+        });
+        this.desktopRetirement = retirement;
+        return retirement;
+    }
+
     disconnect(): void {
+        this.detach()?.destroy();
+    }
+
+    private detach() {
         this.streams.clear();
         this.consoleHost?.invalidate();
         this.consoleOwner?.controller.abort();
@@ -435,7 +469,7 @@ export class SshSession {
         const client = this.client;
         this.client = null;
         this.options = null;
-        client?.destroy();
+        return client;
     }
 
     get automationConnection() {

@@ -86,6 +86,10 @@ export class DeviceMonitor {
         this.session.clearNetworkCache();
     }
 
+    disconnectDesktop() {
+        return this.session.disconnectDesktop();
+    }
+
     clear(): void {
         this.session.disconnect();
     }
