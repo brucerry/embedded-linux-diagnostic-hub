@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+    frozenPublicationInventory,
     requireNewRelease,
     requireOwnedDraft,
     requireAnonymousDenial,
@@ -56,4 +57,31 @@ test('draft privacy accepts denial and rejects redirects or successful anonymous
             throw Error('network');
         }),
     );
+});
+
+test('publication checks every staged asset ID and byte identity again across the final write', () => {
+    const assets = ['windows.exe', 'macos.zip', 'linux.AppImage', 'web.zip'].map((name, index) => ({
+        id: 100 + index,
+        name,
+        size: 300 + index,
+        state: 'uploaded',
+        digest: 'sha256:' + 'a'.repeat(64),
+    }));
+    const expected = assets.map((a) => a.name);
+    const locked = frozenPublicationInventory({ id: 77, assets }, expected);
+    const verify = (rows: typeof assets, id = 77) =>
+        assert.deepEqual(frozenPublicationInventory({ id, assets: rows }, expected), locked);
+    verify([...assets].reverse());
+    assert.throws(() => verify(assets, 88));
+    assert.throws(() => verify(assets.slice(1)));
+    assert.throws(() => verify([...assets, assets[0]]));
+    for (const mutation of [
+        { id: 501 },
+        { id: 103 },
+        { size: 1 },
+        { state: 'open' },
+        { name: 'other' },
+        { digest: 'sha256:' + 'b'.repeat(64) },
+    ])
+        assert.throws(() => verify([{ ...assets[0], ...mutation }, ...assets.slice(1)]));
 });

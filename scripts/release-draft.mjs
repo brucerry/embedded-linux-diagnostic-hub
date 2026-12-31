@@ -4,6 +4,7 @@ import { readFile, writeFile, mkdir, lstat } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
+    frozenPublicationInventory,
     requireNewRelease,
     requireOwnedDraft,
     requireAnonymousDenial,
@@ -302,6 +303,10 @@ if (mode === 'create') {
             'Staged asset differs from validated bytes: ' + asset.name,
         );
     }
+    const locked =
+        mode === 'publish' && tag === 'v0.6.0'
+            ? frozenPublicationInventory(release, expected)
+            : null;
     if (receipt) {
         const files = Object.fromEntries(
             await Promise.all(
@@ -329,8 +334,28 @@ if (mode === 'create') {
         execFileSync(process.execPath, ['scripts/staged-artifact-gate.mjs', 'verify'], {
             stdio: 'inherit',
         });
+    if (locked) {
+        const remote = await request(api + '/git/ref/tags/' + encodeURIComponent(tag));
+        assert.equal(remote.ref, 'refs/tags/' + tag);
+        const local = execFileSync('git', ['rev-parse', '--verify', 'refs/tags/' + tag], {
+            encoding: 'utf8',
+        }).trim();
+        assert.equal(remote.object.sha, local, 'Tag object changed during qualification.');
+        const target =
+            remote.object.type === 'tag'
+                ? (await request(api + '/git/tags/' + remote.object.sha)).object
+                : remote.object;
+        assert.equal(target.type, 'commit');
+        assert.equal(target.sha, commit, 'Release tag source changed during qualification.');
+    }
     release = await draft();
     checkFrozen();
+    if (locked)
+        assert.deepEqual(
+            frozenPublicationInventory(release, expected),
+            locked,
+            'Draft assets changed since the final byte check.',
+        );
     // This is the final read immediately before the sole recovery write.
     if (receipt) requireExistingInventory(release, receipt.inventory);
     const published = await request(api + '/releases/' + release.id, 'PATCH', {
@@ -339,6 +364,12 @@ if (mode === 'create') {
         make_latest: tag.includes('-') ? 'false' : 'true',
     });
     assert.equal(published.draft, false);
+    if (locked)
+        assert.deepEqual(
+            frozenPublicationInventory(published, expected),
+            locked,
+            'Publication response differs from the verified draft.',
+        );
     assert.equal(published.tag_name, tag);
     assert.equal(published.target_commitish, commit);
     if (receipt)

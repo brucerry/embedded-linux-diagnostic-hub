@@ -128,3 +128,21 @@ export async function requireAnonymousDenial(url, request = fetch, options = {})
     }
     throw Error('Anonymous privacy retry limit exceeded.');
 }
+
+/** Compare service identities as well as content. A same-name, same-byte replacement
+ * after validation still has a different asset ID and must stop the final write. */
+export function frozenPublicationInventory(release, expected) {
+    assert.ok(Number.isSafeInteger(release.id) && release.id > 0);
+    assert.deepEqual(release.assets.map((a) => a.name).sort(), [...expected].sort());
+    assert.equal(new Set(release.assets.map((a) => a.id)).size, expected.length);
+    const assets = release.assets
+        .map(({ id, name, size, digest, state }) => {
+            assert.ok(Number.isSafeInteger(id) && id > 0);
+            assert.equal(state, 'uploaded');
+            assert.ok(Number.isSafeInteger(size) && size > 0);
+            assert.match(digest, /^sha256:[a-f0-9]{64}$/);
+            return { id, name, size, digest };
+        })
+        .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    return { releaseId: release.id, assets };
+}
