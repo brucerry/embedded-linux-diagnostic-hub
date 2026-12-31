@@ -77,7 +77,11 @@ async function child(owner: ProductRunOwner) {
     const asset = await fs.realpath(assetArg);
     const sha256 = process.env.HUB_STAGED_SHA256!;
     assert.match(sha256, /^[a-f0-9]{64}$/);
-    const taskRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'hub-soak-')));
+    const taskRoot = await fs.realpath(
+        await fs.mkdtemp(
+            path.join(process.platform === 'linux' ? '/tmp' : os.tmpdir(), 'hub-soak-'),
+        ),
+    );
     const table = await processTable();
     const log = await fs.open(timeline, 'wx', 0o600);
     let bytes = 0;
@@ -272,7 +276,7 @@ async function child(owner: ProductRunOwner) {
         if (preflight) {
             // Every case on the shipped files, without any qualification or duration claim.
             for (const i of [
-                100, 101, 109, 107, 1, 3, 5, 7, 11, 13, 15, 17, 14, 18, 9, 23, 25, 102,
+                100, 101, 109, 107, 1, 3, 5, 7, 11, 13, 15, 17, 14, 18, 9, 23, 25, 102, 4,
             ])
                 await perform(
                     planShippingCycle(kind, i >= 100 ? 'warmup' : 'measured', i % 100),
@@ -355,6 +359,7 @@ async function child(owner: ProductRunOwner) {
         const joined = await owner.join();
         await table.close();
         await fs.rm(taskRoot, { recursive: true, force: true, maxRetries: 3 });
+        await assert.rejects(fs.lstat(taskRoot), { code: 'ENOENT' });
         await emit('shutdown', {
             released,
             joined,

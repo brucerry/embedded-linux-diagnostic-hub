@@ -3,6 +3,8 @@ import { build } from 'esbuild';
 import { verifyLinuxAppImageRuntimeSync } from '../../scripts/lib/linux-appimage-runtime.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
+import type { ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import {
     _electron as electron,
@@ -12,6 +14,7 @@ import {
     expect,
     type Page,
     type BrowserServer,
+    type BrowserContext,
     type Browser,
 } from '@playwright/test';
 import { observePackagedDesktopGC, observePageCollection } from './packaged-gc-probe';
@@ -78,7 +81,9 @@ async function launchNative(input: HostInput, profile: string, archive: Record<s
     const env = environment();
     const portable = input.kind === 'win32-x64';
     const extraction =
-        input.kind === 'linux-appimage' ? await fs.mkdtemp('/tmp/hub-product-ai-') : undefined;
+        input.kind === 'linux-appimage'
+            ? await fs.mkdtemp(path.join(input.directory, 'ai-'))
+            : undefined;
     if (extraction) {
         env.APPIMAGE_EXTRACT_AND_RUN = '1';
         env.TMPDIR = extraction;
@@ -201,7 +206,17 @@ async function launchNative(input: HostInput, profile: string, archive: Record<s
                 await expect.poll(() => child.exitCode, { timeout: 18000 }).toBe(0);
                 assert.equal(child.signalCode, null);
                 const processes = await monitor.join();
-                if (extraction) await fs.rmdir(extraction);
+                // Keep Chromium's private TMPDIR in the profile custody root. The
+                // runtime extraction must have retired before general profile cleanup.
+                if (extraction) {
+                    assert.ok(runtime.appDir);
+                    await assert.rejects(fs.lstat(runtime.appDir), { code: 'ENOENT' });
+                    assert.ok(
+                        (await fs.readdir(extraction)).every(
+                            (n) => !n.startsWith('appimage_extracted_'),
+                        ),
+                    );
+                }
                 assert.deepEqual(await fs.readdir(sink), []);
                 return { processes, exit: [child.exitCode, child.signalCode] };
             },
@@ -212,26 +227,62 @@ async function launchNative(input: HostInput, profile: string, archive: Record<s
     }
 }
 
-async function launchBrowser(input: HostInput, engine: keyof typeof engines) {
+async function launchBrowser(input: HostInput, engine: keyof typeof engines, profile: string) {
     const type = engines[engine];
     let server: BrowserServer | undefined, browser: Browser | undefined;
     try {
-        server = await type.launchServer({
-            headless: true,
-            ...(engine === 'chromium' ? { chromiumSandbox: true } : {}),
-            env: environment(),
-        });
-        const owner = server.process();
-        assert.ok(owner.pid);
-        const root = owner.pid;
-        const monitor = await monitorPids([root], input.read, input.sampled);
-        browser = await type.connect(server.wsEndpoint());
-        const context = await browser.newContext({
+        const options = {
             ignoreHTTPSErrors: true,
             viewport: { width: 1360, height: 920 },
-            reducedMotion: 'reduce',
-        });
-        const page = await context.newPage();
+            reducedMotion: 'reduce' as const,
+        };
+        let owner: ChildProcess, context: BrowserContext;
+        if (engine === 'webkit') {
+            // WebKit reports cumulative IndexedDB writes as estimated usage even after
+            // deletion. Retain that reading, and measure the complete persistent profile.
+            // Observe the SDK's child directly without patching Playwright or the browser.
+            const launched: ChildProcess[] = [];
+            const onChild = (message: unknown) => {
+                const cp = (message as { process: ChildProcess }).process;
+                cp.once('spawn', () => {
+                    if (cp.spawnfile === type.executablePath()) launched.push(cp);
+                });
+            };
+            subscribe('child_process', onChild);
+            try {
+                context = await type.launchPersistentContext(profile, {
+                    ...options,
+                    headless: true,
+                    env: environment(),
+                });
+            } finally {
+                unsubscribe('child_process', onChild);
+            }
+            browser = context.browser() ?? undefined;
+            assert.ok(browser);
+            assert.equal(launched.length, 1);
+            owner = launched[0];
+            assert.ok(owner.spawnargs.includes('--user-data-dir=' + profile));
+        } else {
+            server = await type.launchServer({
+                headless: true,
+                ...(engine === 'chromium' ? { chromiumSandbox: true } : {}),
+                env: environment(),
+            });
+            owner = server.process();
+            browser = await type.connect(server.wsEndpoint());
+            context = await browser.newContext(options);
+        }
+        assert.ok(owner.pid);
+        const root = owner.pid;
+        assert.equal(owner.exitCode, null);
+        assert.equal(owner.signalCode, null);
+        const closeEvent = new Promise<[number | null, NodeJS.Signals | null]>((resolve) =>
+            owner.once('close', (code, signal) => resolve([code, signal])),
+        );
+        const monitor = await monitorPids([root], input.read, input.sampled);
+        const page = context.pages()[0] ?? (await context.newPage());
+        assert.equal(context.pages().length, 1);
         const live = await browserBinary(root);
         return {
             page,
@@ -258,7 +309,8 @@ async function launchBrowser(input: HostInput, engine: keyof typeof engines) {
                 monitor.shutdown();
                 await context.close();
                 await browser!.close();
-                await server!.close();
+                await server?.close();
+                assert.deepEqual(await closeEvent, [0, null]);
                 await expect.poll(() => owner.exitCode, { timeout: 15000 }).toBe(0);
                 assert.equal(owner.signalCode, null);
                 return {
@@ -296,7 +348,7 @@ export async function shippingHost(input: HostInput) {
         : undefined;
     async function launch(profile: string) {
         const desktop = site ? undefined : await launchNative(input, profile, archive);
-        const browser = site ? await launchBrowser(input, engine) : undefined;
+        const browser = site ? await launchBrowser(input, engine, profile) : undefined;
         const view = desktop ?? browser!;
         const page = view.page;
         const errors: string[] = [];
@@ -435,7 +487,11 @@ export async function shippingHost(input: HostInput) {
         async checkpoint() {
             const { page, desktop, browser, monitor } = main;
             const owners = await idleRenderer(page, !!desktop);
-            const disk = await shippingDisk(page, desktop ? main.profile : undefined);
+            const disk = await shippingDisk(
+                page,
+                desktop || engine === 'webkit' ? main.profile : undefined,
+                engine === 'webkit',
+            );
             const service = await idleService(main.links);
             let electron: Awaited<ReturnType<typeof observePackagedDesktopGC>> | undefined,
                 rendererHeap: Awaited<ReturnType<typeof heap>> | undefined,
@@ -548,7 +604,10 @@ export async function shippingHost(input: HostInput) {
             if (failures.length)
                 throw new AggregateError(
                     failures,
-                    'One or more resource observations or joins failed.',
+                    'One or more resource observations or joins failed. ' +
+                        failures
+                            .map((x) => (x instanceof Error ? x.message.slice(0, 256) : 'unknown'))
+                            .join(', '),
                 );
             assert.deepEqual(await stagedAssetHash(asset), {
                 bytes: archive.bytes,
