@@ -2,7 +2,7 @@ name: Verify stored Automation in the stock native packages
 
 on:
     push:
-        branches: [ci/v060-native-automation-f133128]
+        branches: [ci/v060-native-automation-f133128-retake]
 
 permissions:
     actions: read
@@ -62,7 +62,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 4
+                  fetch-depth: 5
                   persist-credentials: false
             - uses: actions/setup-node@v7
               with:
@@ -72,8 +72,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD~3)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
-                  test "$(git rev-parse 'HEAD~3^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+                  test "$(git rev-parse HEAD~4)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  test "$(git rev-parse 'HEAD~4^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
                   npm ci --ignore-scripts --no-audit --no-fund
                   node scripts/verify-shipping-ssh2.cjs
             - name: Verify and stage the exact previously selected native package
@@ -88,7 +88,6 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  prefix=()
                   asset="$PWD/shipping-input/$ARCHIVE"
                   executable="$asset"
                   case "$RUNNER_OS/$ARCHIVE" in
@@ -96,11 +95,9 @@ jobs:
                           mkdir -m 700 "$PWD/shipping-input/folder"
                           tar --no-same-owner --no-same-permissions -xzf "$asset" -C "$PWD/shipping-input/folder"
                           executable="$PWD/shipping-input/folder/Diagnostic-Hub-linux-x64/AppRun"
-                          prefix=(xvfb-run -a)
                           ;;
                       Linux/*.AppImage)
                           chmod 0700 "$executable"
-                          prefix=(xvfb-run -a)
                           ;;
                       macOS/*.zip)
                           mkdir -m 700 "$PWD/shipping-input/bundle"
@@ -115,9 +112,16 @@ jobs:
                           ;;
                       *) exit 2 ;;
                   esac
-                  mkdir -m 700 native-automation-evidence
+                  mkdir native-automation-evidence
+                  run_native() {
+                      if [ "$RUNNER_OS" = Linux ]; then
+                          xvfb-run -a node "$@"
+                      else
+                          node "$@"
+                      fi
+                  }
                   for mode in normal forced; do
-                      "${prefix[@]}" node --import tsx tests/packaged-native-automation.mts \
+                      run_native --import tsx tests/packaged-native-automation.mts \
                           "$asset" "$executable" "$HUB_SELECTED_ARCHIVE_SHA256" "$mode" "native-automation-evidence/$mode.json"
                   done
             - uses: actions/upload-artifact@v4
