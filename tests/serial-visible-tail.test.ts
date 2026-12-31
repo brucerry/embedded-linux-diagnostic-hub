@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { VisibleTail } from '../src/features/automation/serial-completion';
+import { VisibleTail, Utf8Boundary } from '../src/features/automation/serial-completion';
 
 /** Simple character-at-a-time behavior oracle; all visible characters obey the tail bound. */
 class ReferenceTail {
@@ -150,5 +150,23 @@ test('seeded mixed fragments retain exact bounded parser state without executing
                 assert.ok(tail.value.length <= 4096);
             }
         }
+    }
+});
+
+test('UTF-8 boundary preserves pending continuations across empty and ASCII-ending chunks', () => {
+    for (const prefix of [[0xc3], [0xe0], [0xed], [0xf0, 0x9f], [0xf4, 0x80, 0x80]]) {
+        const boundary = new Utf8Boundary();
+        boundary.append(Uint8Array.from(prefix));
+        assert.equal(boundary.complete, false);
+        boundary.append(new Uint8Array());
+        assert.equal(boundary.complete, false);
+        boundary.append(Uint8Array.from([0x80, 0xe0, 0x20]));
+        assert.equal(boundary.complete, true);
+        boundary.append(Uint8Array.from([0xe0, 0x80]));
+        assert.equal(boundary.complete, true);
+        boundary.append(Uint8Array.from([0xf0, 0x9f, 0x8d]));
+        assert.equal(boundary.complete, false);
+        boundary.append(Uint8Array.of(0x8f));
+        assert.equal(boundary.complete, true);
     }
 });

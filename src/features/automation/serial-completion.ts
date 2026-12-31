@@ -8,6 +8,12 @@ export class Utf8Boundary {
         return this.remaining === 0;
     }
     append(bytes: Uint8Array) {
+        // A final ASCII byte cannot start or continue a multibyte character.
+        // Even an unfinished prefix before it is consumed by the decoder.
+        if (bytes.length && bytes[bytes.length - 1] < 0x80) {
+            this.remaining = 0;
+            return;
+        }
         for (const byte of bytes) {
             if (this.remaining) {
                 if (byte >= this.minimum && byte <= this.maximum) {
@@ -40,6 +46,12 @@ export class VisibleTail {
         return this.state === 'text';
     }
     append(text: string) {
+        // Ordinary terminal output has no state transitions. Keep only the
+        // suffix, without scanning it again one code point at a time.
+        if (this.state === 'text' && !/[^\x20-\x7e\t\n]/.test(text)) {
+            this.value = text.length >= 4096 ? text.slice(-4096) : (this.value + text).slice(-4096);
+            return;
+        }
         let pending = '';
         const flush = () => {
             if (!pending) return;

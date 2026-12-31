@@ -574,24 +574,29 @@ export function base64Bytes(value: string) {
     if (
         typeof value !== 'string' ||
         value.length > Math.ceil(CAPTURE_STORAGE.frameBytes / 3) * 4 ||
-        value.length % 4 !== 0 ||
-        !/^[A-Za-z0-9+/]*={0,2}$/.test(value)
+        value.length % 4 !== 0
     )
         throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
-    let bytes: Uint8Array;
-    if (typeof Buffer !== 'undefined') bytes = new Uint8Array(Buffer.from(value, 'base64'));
-    else {
-        const decode = (
-            Uint8Array as typeof Uint8Array & { fromBase64?: (v: string) => Uint8Array }
-        ).fromBase64;
-        if (decode) bytes = decode.call(Uint8Array, value);
-        else {
-            const binary = atob(value);
-            bytes = new Uint8Array(binary.length);
-            for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
-        }
+    if (typeof Buffer !== 'undefined') {
+        // Node tolerates ignored bytes, URL-safe aliases and bad padding.
+        // Exact equality with the canonical encoding rejects every such input.
+        const bytes = Buffer.from(value, 'base64');
+        if (bytes.length > CAPTURE_STORAGE.frameBytes || bytes.toString('base64') !== value)
+            throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
+        return new Uint8Array(bytes);
     }
-    // All decoders must pass the same strict syntax and canonical round trip.
+    if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value))
+        throw new CaptureStorageError('integrity', 'Invalid stored raw byte encoding.');
+    let bytes: Uint8Array;
+    const decode = (Uint8Array as typeof Uint8Array & { fromBase64?: (v: string) => Uint8Array })
+        .fromBase64;
+    if (decode) bytes = decode.call(Uint8Array, value);
+    else {
+        const binary = atob(value);
+        bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
+    }
+    // Browser decoders must satisfy the same canonical round trip.
     if (bytesBase64(bytes) !== value)
         throw new CaptureStorageError('integrity', 'Noncanonical stored raw encoding.');
     return bytes;
