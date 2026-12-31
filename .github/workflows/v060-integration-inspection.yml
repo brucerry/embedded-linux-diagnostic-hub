@@ -1,0 +1,198 @@
+name: Check Windows, Web and GNOME distribution compatibility (diagnostic only)
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-platforms-*
+permissions:
+    contents: read
+    actions: read
+jobs:
+    build:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  cache: npm
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Produce the stock Web ZIP from the full committed tree
+              run: node scripts/ci/ship-web.mjs build
+            - run: npx playwright install --with-deps chromium firefox webkit
+            - name: Select the stock Web ZIP from the current hosted job
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: node scripts/ci/ship-web.mjs select
+            - name: Require final ZIP startup and wait-only namespace retirement
+              run: bash scripts/ci/ship-web-startup.sh
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: shipping-web-build
+                  path: |
+                      validation/stock-web/*.json
+                      validation/stock-web/*.zip
+                      validation/stock-web/*.sha256
+                  if-no-files-found: error
+            - run: npm run verify
+            - run: npm run test:e2e
+            - run: npm run test:portability
+              env:
+                  HUB_OWNED_WEB_BUILD: '1'
+            - name: Repeat the shipped ZIP functional checks with forced browser GC
+              run: npx --no-install playwright test --config playwright.portability.config.ts
+              env:
+                  HUB_WEB_GC_MODE: forced
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: web-portability-evidence
+                  path: |
+                      test-results/web-portability.json
+                      test-results/web-portability-forced.json
+                  if-no-files-found: error
+            - run: npm run build:web
+            - run: npm run package:launchers
+            - run: npm run package:gateway
+            - run: npm run checksums
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: |
+                      release/*.tar.gz
+                      release/*.tar.gz.sha256
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: |
+                      release/*.zip
+                      release/*.zip.sha256
+                      release/download-run.*
+                      release/download-run-macos.sh
+                      release/download-run-macos.sh.sha256
+                  if-no-files-found: error
+            - uses: actions/upload-pages-artifact@v4
+              with:
+                  path: dist-web
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+    windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        uses: ./.github/workflows/windows-portable.yml
+    gnome:
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: wayland
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: x11
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: wayland
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: x11
+                    - image: ubuntu:26.04
+                      shell: 50
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: x11
+        container:
+            image: ${{ matrix.image }}
+            options: --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --shm-size=1g
+        env:
+            HUB_GNOME_ISOLATED: '1'
+            HUB_GNOME_BACKEND: ${{ matrix.backend }}
+        steps:
+            - name: Install isolated qualification prerequisites
+              run: |
+                  apt-get update -qq
+                  audio_package=libasound2t64
+                  if [ '${{ matrix.shell }}' = 42 ]; then audio_package=libasound2; fi
+                  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl python3 systemd dbus-x11 xvfb x11-utils x11-apps xdotool gnome-shell pipewire openssh-server openssl util-linux libnss3 libatk-bridge2.0-0 libgbm1 "$audio_package"
+                  if [ "${{ matrix.shell }}" = 50 ]; then apt-get install -y --no-install-recommends mutter-dev-bin wireplumber; fi
+                  mkdir -p /run/dbus /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/inhibit
+                  dbus-daemon --system --fork
+                  # The job container does not boot systemd. D-Bus activation uses
+                  # Exec=/bin/false, so start the real login manager explicitly.
+                  SYSTEMD_LOG_TARGET=console /usr/lib/systemd/systemd-logind > /tmp/hub-ci-logind.log 2>&1 &
+                  logind_pid=$!
+                  login_ready=0
+                  for attempt in $(seq 1 100); do
+                      if gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.DBus.Properties.Get org.freedesktop.login1.Manager PreparingForSleep > /tmp/hub-ci-login1-preflight.log 2>&1; then
+                          login_ready=1
+                          break
+                      fi
+                      if ! kill -0 "$logind_pid" 2>/dev/null; then break; fi
+                      sleep .2
+                  done
+                  if [ "$login_ready" != 1 ]; then
+                      cat /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log
+                      exit 1
+                  fi
+            - uses: actions/checkout@v6
+              with:
+                  ref: 8a731468c58982014afc678453225dc27f051eea
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  cache: npm
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+                  run-id: 52981118394
+                  github-token: ${{ github.token }}
+            - name: Verify the matching nonpublishing Linux AppImage
+              shell: bash
+              run: cd release && sha256sum --check Diagnostic-Hub-linux-x64.AppImage.sha256
+            - run: npm ci --ignore-scripts
+            - name: Verify the actual targeted shell and run native qualification
+              run: |
+                  test "$(gnome-shell --version | sed -E 's/.* ([0-9]+)\..*/\1/')" = '${{ matrix.shell }}'
+                  bash tests/gnome-ssh-server.sh
+                  mkdir -p validation/gnome
+                  # Chromium and the real compositor share this private container budget.
+                  # Record and check capacity without sharing the host IPC namespace.
+                  df -B1 /dev/shm > validation/gnome/shared-memory-preflight.txt
+                  python3 -B -c 'import os; s = os.statvfs("/dev/shm"); assert s.f_blocks * s.f_frsize >= 1024 ** 3, "Private shared-memory budget is below 1 GiB"'
+                  cp /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log validation/gnome/
+                  chown -R hubengineer:hubengineer "$GITHUB_WORKSPACE"
+                  chmod +x release/Diagnostic-Hub-linux-x64.AppImage
+                  export HUB_TEST_EXECUTABLE="$GITHUB_WORKSPACE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  export HUB_TEST_LINUX_CONNECTION="$(cat /tmp/hub-gnome-connection-path)"
+                  export HUB_GNOME_EVIDENCE="$GITHUB_WORKSPACE/validation/gnome"
+                  runuser -u hubengineer --preserve-environment -- bash tests/gnome-session.sh
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: gnome-evidence-${{ matrix.shell }}-${{ matrix.backend }}
+                  path: validation/gnome
+                  if-no-files-found: error
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
