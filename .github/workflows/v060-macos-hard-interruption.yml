@@ -1,0 +1,73 @@
+name: Observe interrupted Repair on the staged native Mac installers
+
+on:
+    push:
+        branches: [ci/v060-macos-hard-interruption-f133128]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    interrupt-repair:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 25
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: arm64
+                      runner: macos-14
+                      job: '163778006640'
+                      artifact: '18304432122'
+                      carrier: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                      archive: 666dd819884f1efb4c559fd72165621cdef3d34ab83b6ffc4f7d08e645bd5715
+                      manifest: db2035773a4548408690687eb0df4cf2ad4c70c092378784720d932450ae7c91
+                    - arch: x64
+                      runner: macos-15-intel
+                      job: '163778007062'
+                      artifact: '18305396422'
+                      carrier: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
+                      archive: af3da51911132345490bd743c08441aaa57bb07fe0eb0b24727e329212e4c813
+                      manifest: 39ca31097dbb5bcf9299f6b39d053736b810ccf5a49e0227e5ee560c34f3d25
+        env:
+            BUILD_RUN: '52901770752'
+            BUILD_HEAD: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+            BUILD_JOB: ${{ matrix.job }}
+            CARRIER_ID: ${{ matrix.artifact }}
+            CARRIER_SHA256: ${{ matrix.carrier }}
+            ARCHIVE_SHA256: ${{ matrix.archive }}
+            MANIFEST_SHA256: ${{ matrix.manifest }}
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  fetch-depth: 2
+            - uses: actions/checkout@v6
+              with:
+                  ref: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  path: candidate
+                  persist-credentials: false
+            - name: Authenticate and stage the original native ZIP, build-info and installer helper
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  python3 -I -B scripts/ci/stage-native-automation-input.py "Diagnostic-Hub-macos-$HUB_MAC_ARCH.zip" candidate/release "macos-build-info-$HUB_MAC_ARCH.json"
+                  cp candidate/public/download-run-macos.sh candidate/release/
+                  cd candidate/release
+                  shasum -a 256 download-run-macos.sh > download-run-macos.sh.sha256
+            - name: Kill the owned Repair session after the real activation swap and observe recovery
+              run: python3 -I -B scripts/ci/macos-hard-interruption.py
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: frozen-macos-interrupted-repair-${{ matrix.arch }}
+                  path: ${{ runner.temp }}/hub-macos-hard-interruption-evidence/
+                  if-no-files-found: error
+                  retention-days: 30
