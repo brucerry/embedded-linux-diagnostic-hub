@@ -1,0 +1,180 @@
+name: Exercise successor Linux shipping packages on the documented desktops
+
+on:
+    push:
+        branches: [ci/v060-linux-gnome-b497040]
+
+permissions:
+    contents: read
+    actions: read
+
+env:
+    CANDIDATE: b497040e2cf4097ff86d4e11357ede166603c034
+
+jobs:
+    select:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-24.04
+        timeout-minutes: 8
+        outputs:
+            appimage_sha256: ${{ steps.verify.outputs.appimage_sha256 }}
+            folder_sha256: ${{ steps.verify.outputs.folder_sha256 }}
+            info_sha256: ${{ steps.verify.outputs.info_sha256 }}
+        steps:
+            - name: Authenticate the exact successful Linux build job and ZIP
+              id: verify
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  BUILD_RUN: '52951007539'
+                  BUILD_JOB: '163940382542'
+                  BUILD_HEAD: 6186ea3ae71f48adf03d1ef2a67909f96eef049f
+                  ARTIFACT: '18323104556'
+                  CARRIER_SHA256: 0a5689b66eae482e0669c9a520d8ea7b2d16242d2736a9c154b789d1e5d6727d
+                  CARRIER_BYTES: '247518462'
+              run: |
+                  set -euo pipefail
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  gh api "$endpoint/jobs/$BUILD_JOB" | jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" '
+                      (.run_id|tostring) == $run and .run_attempt == 1 and .head_sha == $head
+                      and .name == "linux" and .conclusion == "success"
+                      and any(.steps[]; .name == "Build the exact Linux distribution archives" and .conclusion == "success")
+                  ' >/dev/null
+                  gh api "$endpoint/artifacts/$ARTIFACT" | jq -e --arg run "$BUILD_RUN" --arg head "$BUILD_HEAD" \
+                      --arg size "$CARRIER_BYTES" --arg sha "sha256:$CARRIER_SHA256" '
+                      (.size_in_bytes|tostring) == $size and (.workflow_run.id|tostring) == $run
+                      and .workflow_run.head_sha == $head and .workflow_run.repository_id == 1405501450
+                      and .workflow_run.head_repository_id == 1405501450
+                      and .name == "staged-linux-1" and .expired == false and .digest == $sha
+                  ' >/dev/null
+                  carrier="$RUNNER_TEMP/qualified-linux-input.zip"
+                  timeout 180s gh api "$endpoint/artifacts/$ARTIFACT/zip" 2>/dev/null \
+                      | head -c "$((CARRIER_BYTES + 1))" > "$carrier"
+                  test "$(wc -c < "$carrier")" -eq "$CARRIER_BYTES"
+                  printf '%s  %s\n' "$CARRIER_SHA256" "$carrier" | sha256sum -c -
+                  for member in Diagnostic-Hub-linux-x64.{AppImage,tar.gz} linux-build-info.json; do
+                      unzip -p "$carrier" "$member" | sha256sum | cut -d ' ' -f 1 > "$RUNNER_TEMP/$member.digest"
+                  done
+                  {
+                      printf 'appimage_sha256=%s\n' "$(cat "$RUNNER_TEMP/Diagnostic-Hub-linux-x64.AppImage.digest")"
+                      printf 'folder_sha256=%s\n' "$(cat "$RUNNER_TEMP/Diagnostic-Hub-linux-x64.tar.gz.digest")"
+                      printf 'info_sha256=%s\n' "$(cat "$RUNNER_TEMP/linux-build-info.json.digest")"
+                  } >> "$GITHUB_OUTPUT"
+    gnome:
+        needs: select
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-24.04
+        timeout-minutes: 20
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: wayland
+                    - image: ubuntu:22.04
+                      shell: 42
+                      backend: x11
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: wayland
+                    - image: ubuntu:24.04
+                      shell: 46
+                      backend: x11
+                    - image: ubuntu:26.04
+                      shell: 50
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: wayland
+                    - image: debian:13
+                      shell: 48
+                      backend: x11
+        container:
+            image: ${{ matrix.image }}
+            options: --cap-add=SYS_ADMIN --security-opt seccomp=unconfined --shm-size=1g
+        env:
+            HUB_GNOME_ISOLATED: '1'
+            HUB_GNOME_BACKEND: ${{ matrix.backend }}
+        steps:
+            - name: Install isolated qualification prerequisites
+              run: |
+                  apt-get update -qq
+                  audio_package=libasound2t64
+                  if [ '${{ matrix.shell }}' = 42 ]; then audio_package=libasound2; fi
+                  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates curl python3 systemd dbus-x11 xvfb x11-utils x11-apps xdotool gnome-shell pipewire openssh-server openssl util-linux libnss3 libatk-bridge2.0-0 libgbm1 "$audio_package"
+                  if [ "${{ matrix.shell }}" = 50 ]; then apt-get install -y --no-install-recommends mutter-dev-bin wireplumber; fi
+                  mkdir -p /run/dbus /run/systemd/seats /run/systemd/sessions /run/systemd/users /run/systemd/inhibit
+                  dbus-daemon --system --fork
+                  # The job container does not boot systemd. D-Bus activation uses
+                  # Exec=/bin/false, so start the real login manager explicitly.
+                  SYSTEMD_LOG_TARGET=console /usr/lib/systemd/systemd-logind > /tmp/hub-ci-logind.log 2>&1 &
+                  logind_pid=$!
+                  login_ready=0
+                  for attempt in $(seq 1 100); do
+                      if gdbus call --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 --method org.freedesktop.DBus.Properties.Get org.freedesktop.login1.Manager PreparingForSleep > /tmp/hub-ci-login1-preflight.log 2>&1; then
+                          login_ready=1
+                          break
+                      fi
+                      if ! kill -0 "$logind_pid" 2>/dev/null; then break; fi
+                      sleep .2
+                  done
+                  if [ "$login_ready" != 1 ]; then
+                      cat /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log
+                      exit 1
+                  fi
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  cache: npm
+            - uses: actions/download-artifact@v4
+              with:
+                  artifact-ids: 18323104556
+                  merge-multiple: true
+                  run-id: 52951007539
+                  github-token: ${{ github.token }}
+                  path: release
+            - run: npm ci --ignore-scripts
+            - name: Verify the actual targeted shell and run native qualification
+              env:
+                  APPIMAGE_SHA256: ${{ needs.select.outputs.appimage_sha256 }}
+                  FOLDER_SHA256: ${{ needs.select.outputs.folder_sha256 }}
+                  INFO_SHA256: ${{ needs.select.outputs.info_sha256 }}
+              run: |
+                  set -eu
+                  (
+                      cd release
+                      printf '%s  %s\n' "$APPIMAGE_SHA256" Diagnostic-Hub-linux-x64.AppImage \
+                          "$FOLDER_SHA256" Diagnostic-Hub-linux-x64.tar.gz "$INFO_SHA256" linux-build-info.json \
+                          | sha256sum --check --strict
+                      sha256sum -c Diagnostic-Hub-linux-x64.AppImage.sha256 Diagnostic-Hub-linux-x64.tar.gz.sha256
+                  )
+                  test "$(gnome-shell --version | sed -E 's/.* ([0-9]+)\..*/\1/')" = '${{ matrix.shell }}'
+                  bash tests/gnome-ssh-server.sh
+                  mkdir -p validation/gnome
+                  # Chromium and the real compositor share this private container budget.
+                  # Record and check capacity without sharing the host IPC namespace.
+                  df -B1 /dev/shm > validation/gnome/shared-memory-preflight.txt
+                  python3 -B -c 'import os; s = os.statvfs("/dev/shm"); assert s.f_blocks * s.f_frsize >= 1024 ** 3, "Private shared-memory budget is below 1 GiB"'
+                  cp /tmp/hub-ci-logind.log /tmp/hub-ci-login1-preflight.log validation/gnome/
+                  chown -R hubengineer:hubengineer "$GITHUB_WORKSPACE"
+                  test "$(runuser -u hubengineer -- git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(runuser -u hubengineer -- git -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')" = db758396271c8ade11c1afaf45bebdeae20141e0
+                  chmod +x release/Diagnostic-Hub-linux-x64.AppImage
+                  export HUB_TEST_EXECUTABLE="$GITHUB_WORKSPACE/release/Diagnostic-Hub-linux-x64.AppImage"
+                  export HUB_TEST_LINUX_CONNECTION="$(cat /tmp/hub-gnome-connection-path)"
+                  export HUB_GNOME_EVIDENCE="$GITHUB_WORKSPACE/validation/gnome"
+                  runuser -u hubengineer --preserve-environment -- bash tests/gnome-session.sh
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: gnome-evidence-${{ matrix.shell }}-${{ matrix.backend }}
+                  path: validation/gnome
+                  if-no-files-found: error
