@@ -1,0 +1,142 @@
+name: Verify and retain the exact native Mac installer witnesses
+
+on:
+    push:
+        branches: [ci/v060-macos-installer-case-custody-f133128]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    receipt-readback:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-24.04
+        timeout-minutes: 12
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - arch: arm64
+                      job: '163778006640'
+                      artifact: '18304432122'
+                      bytes: '134458012'
+                      sha256: 0d9ad44b84f5aab2a44ca7565ebe942d42de052a1bfc02b8f2b9cdf4d2817932
+                      archive: 666dd819884f1efb4c559fd72165621cdef3d34ab83b6ffc4f7d08e645bd5715
+                    - arch: x64
+                      job: '163778007062'
+                      artifact: '18305396422'
+                      bytes: '140260528'
+                      sha256: 01bb1ab5f2a8908118cb29c92086fdb72b737f7ac2611af1afc4184aff0cb253
+                      archive: af3da51911132345490bd743c08441aaa57bb07fe0eb0b24727e329212e4c813
+        env:
+            SOURCE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+            TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+            ORIGINAL_RUN: '52901770752'
+            ORIGINAL_HEAD: f75104f9362bb9b2edeb6a8955e64bd5b3e7024c
+            ORIGINAL_JOB: ${{ matrix.job }}
+            ORIGINAL_ARTIFACT: ${{ matrix.artifact }}
+            CARRIER_BYTES: ${{ matrix.bytes }}
+            CARRIER_SHA256: ${{ matrix.sha256 }}
+            ARCHIVE_SHA256: ${{ matrix.archive }}
+            ARCH: ${{ matrix.arch }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify custody of the original native observation and retain its bounded records
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$SOURCE"
+                  test "$(git rev-parse 'HEAD^^{tree}')" = "$TREE"
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  scratch="$(mktemp -d "$RUNNER_TEMP/macos-witness.XXXXXXXX")"
+                  mkdir -m 700 retained
+                  gh api "$endpoint/jobs/$ORIGINAL_JOB" > "$scratch/job.json"
+                  gh api "$endpoint/artifacts/$ORIGINAL_ARTIFACT" > "$scratch/artifact.json"
+                  jq -e --arg job "$ORIGINAL_JOB" --arg run "$ORIGINAL_RUN" --arg head "$ORIGINAL_HEAD" '
+                      (.id|tostring) == $job and (.run_id|tostring) == $run and .head_sha == $head
+                      and .run_attempt == 1 and .conclusion == "success"
+                      and any(.steps[]; .name == "Replay the canonical nine-case installer suite on this build" and .conclusion == "success")
+                  ' "$scratch/job.json" >/dev/null
+                  jq -e --arg id "$ORIGINAL_ARTIFACT" --arg run "$ORIGINAL_RUN" --arg head "$ORIGINAL_HEAD" \
+                       --arg bytes "$CARRIER_BYTES" --arg digest "sha256:$CARRIER_SHA256" --arg name "macos-shipped-functions-and-installer-evidence-$ARCH" '
+                       (.id|tostring) == $id and .name == $name and (.size_in_bytes|tostring) == $bytes
+                       and .digest == $digest and .expired == false
+                       and (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $head
+                       and .workflow_run.repository_id == 1405501450 and .workflow_run.head_repository_id == 1405501450
+                  ' "$scratch/artifact.json" >/dev/null
+                  timeout 150s gh api "$endpoint/artifacts/$ORIGINAL_ARTIFACT/zip" 2>/dev/null |
+                      head -c "$((CARRIER_BYTES + 1))" > "$scratch/carrier.zip"
+                  test "$(wc -c < "$scratch/carrier.zip")" -eq "$CARRIER_BYTES"
+                  printf '%s  %s\n' "$CARRIER_SHA256" "$scratch/carrier.zip" | sha256sum -c -
+                  python3 -I -B - "$scratch/carrier.zip" <<'PY'
+                  import hashlib
+                  import json
+                  import os
+                  import stat
+                  import sys
+                  from pathlib import Path, PurePosixPath
+                  from zipfile import ZipFile
+
+                  root = Path('retained')
+                  selected = set()
+                  total = 0
+                  with ZipFile(sys.argv[1]) as carrier:
+                      assert len(carrier.infolist()) <= 256
+                      for member in carrier.infolist():
+                          full = PurePosixPath(member.filename)
+                          if 'macos-installer' not in full.parts or member.is_dir():
+                              continue
+                          assert not full.is_absolute() and '..' not in full.parts and '\\' not in member.filename
+                          assert not stat.S_ISLNK(member.external_attr >> 16)
+                          relative = full.parts[full.parts.index('macos-installer') + 1:]
+                          assert relative and relative not in selected
+                          selected.add(relative)
+                          assert 0 <= member.file_size <= 1024 * 1024
+                          total += member.file_size
+                          assert total <= 12 * 1024 * 1024
+                          file = root.joinpath(*relative)
+                          file.parent.mkdir(exist_ok=True, parents=True)
+                          with file.open('xb') as output:
+                              data = carrier.read(member)
+                              assert len(data) == member.file_size
+                              output.write(data)
+                  report = json.loads((root / 'hosted-installer-observation.json').read_bytes())
+                  assert report['sourceCommit'] == os.environ['SOURCE'] and report['sourceTree'] == os.environ['TREE']
+                  assert report['runId'] == os.environ['ORIGINAL_RUN'] and report['runAttempt'] == '1'
+                  assert report['lane'] == 'darwin-' + os.environ['ARCH']
+                  assert report['status'] == 'verified' and report['releaseAcceptance'] is False
+                  archive_name = 'Diagnostic-Hub-macos-' + os.environ['ARCH'] + '.zip'
+                  [archive] = [row for row in report['artifacts'] if row['name'] == archive_name]
+                  assert archive['sha256'] == os.environ['ARCHIVE_SHA256']
+                  for ref in report['retained']:
+                      relative = PurePosixPath(ref['path'])
+                      assert not relative.is_absolute() and '..' not in relative.parts and relative.parts in selected
+                      contents = root.joinpath(*relative.parts).read_bytes()
+                      assert len(contents) == ref['bytes'] and hashlib.sha256(contents).hexdigest() == ref['sha256']
+                  (root / 'original-custody.json').write_text(json.dumps({
+                      'sourceCommit': os.environ['SOURCE'], 'sourceTree': os.environ['TREE'],
+                      'runId': os.environ['ORIGINAL_RUN'], 'runAttempt': '1',
+                      'jobId': os.environ['ORIGINAL_JOB'], 'workflowCommit': os.environ['ORIGINAL_HEAD'],
+                      'artifactId': os.environ['ORIGINAL_ARTIFACT'], 'artifactSHA256': os.environ['CARRIER_SHA256'],
+                      'package': archive, 'nativeReportSHA256': hashlib.sha256((root / 'hosted-installer-observation.json').read_bytes()).hexdigest(),
+                      'retainedVerifiedFiles': len(report['retained']), 'releaseAcceptance': False,
+                  }) + '\n', encoding='utf-8')
+                  PY
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: frozen-macos-installer-witnesses-${{ matrix.arch }}
+                  path: retained/
+                  if-no-files-found: error
+                  retention-days: 30
