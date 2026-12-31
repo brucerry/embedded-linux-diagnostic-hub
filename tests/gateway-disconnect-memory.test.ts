@@ -552,6 +552,14 @@ test(
                 await h.disconnect();
                 assert.equal(notifications, 1);
                 assert.equal(client.automationConnection(), '');
+                assert.equal(Reflect.get(client, 'connectionAttempt'), undefined);
+                const requestCount = p.requests.length;
+                await client.cancelConnect('1'.repeat(32));
+                assert.equal(
+                    p.requests.length,
+                    requestCount,
+                    'Retired attempt cannot post another cancellation.',
+                );
                 assert.equal(h.state.connected, false);
                 assert.equal(h.connectedRef.current, false);
                 assert.equal(h.state.active, null);
@@ -597,5 +605,36 @@ test(
             await direct.disconnect();
             assert.deepEqual(args, [[], []]);
             assert.equal(direct.state.connected, false);
+        }),
+);
+
+test(
+    'a late invalidation cannot retire a replacement session with a reused ID',
+    { concurrency: false },
+    async () =>
+        memory(async (p) => {
+            const client = p.client();
+            await client.connect(options(), '1'.repeat(32));
+            await client.disconnect();
+            await client.connect(options(), '2'.repeat(32));
+            assert.equal(client.automationConnection(), B);
+            const old = p.deferred();
+            const original = globalThis.fetch;
+            globalThis.fetch = (input, init) =>
+                String(input).endsWith('/heartbeat') ? old.promise : original(input, init);
+            try {
+                for (const beat of p.intervals.values()) beat();
+                await client.disconnect();
+                await client.connect(options(), '3'.repeat(32));
+                old.resolve(json({ error: 'retired' }, 404));
+                await turn();
+                assert.equal(client.automationConnection(), B);
+                assert.equal(Reflect.get(client, 'connectionAttempt')?.id, '3'.repeat(32));
+                assert.equal(p.intervals.size, 1);
+                await client.disconnect();
+                assert.equal(p.pageListeners.size, 0);
+            } finally {
+                globalThis.fetch = original;
+            }
         }),
 );
