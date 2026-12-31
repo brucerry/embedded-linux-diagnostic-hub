@@ -2,7 +2,7 @@ name: Measure f133128 native user workloads in both GC modes
 
 on:
     push:
-        branches: [ci/v060-staged-native-soaks-f133128]
+        branches: [ci/v060-staged-native-soaks-cycle-retake]
 
 permissions:
     actions: read
@@ -74,7 +74,7 @@ jobs:
         steps:
             - uses: actions/checkout@v6
               with:
-                  fetch-depth: 8
+                  fetch-depth: 9
                   persist-credentials: false
             - uses: actions/setup-node@v7
               with:
@@ -84,8 +84,8 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  test "$(git rev-parse HEAD~7)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
-                  test "$(git rev-parse 'HEAD~7^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+                  test "$(git rev-parse HEAD~8)" = f133128d3a0ccc5488011438a469ea22ab6d2f9b
+                  test "$(git rev-parse 'HEAD~8^{tree}')" = 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
                   npm ci --ignore-scripts --no-audit --no-fund
                   node scripts/verify-shipping-ssh2.cjs
             - name: Verify and stage the exact previously selected native package
