@@ -46,6 +46,8 @@ async function main() {
                 root,
                 config.observerMode,
                 await sshQualificationProfile(),
+                process.execArgv,
+                target,
             ),
         });
     if (target === 'soak') assert.ok(['normal', 'forced'].includes(config.gcMode));

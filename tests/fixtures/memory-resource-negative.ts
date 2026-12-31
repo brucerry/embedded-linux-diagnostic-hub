@@ -7,8 +7,10 @@ import { argumentsOf } from './memory-resource-core';
 import { requireNegativeDetection, type Exit } from './memory-resource-verdict';
 import { sha256 } from './memory-resource-identity';
 import { resourceJob, observeResourceOwner } from '../../scripts/lib/resource-owner.mjs';
+import { calibrationProfile } from './memory-resource-policy';
 async function main() {
     const args = argumentsOf(process.argv.slice(2));
+    const { profile } = calibrationProfile(args.get('profile'));
     if (args.has('policy'))
         assert.ok(
             args.get('policy')?.trim(),
@@ -53,14 +55,14 @@ async function main() {
         const expected = checks[control as keyof typeof checks];
         const output = path.join(root, control);
         await fs.mkdir(output);
-        const job = resourceJob('fast');
+        const job = resourceJob(profile);
         const outcome = await (async () => {
             const child = spawn(
                 process.execPath,
                 [
                     ...process.execArgv,
                     fileURLToPath(new URL('./memory-resource-regression.ts', import.meta.url)),
-                    '--profile=fast',
+                    '--profile=' + profile,
                     ...(args.has('policy')
                         ? ['--policy=' + args.get('policy'), '--policy-sha256=' + policySHA256]
                         : ['--diagnostic=1']),

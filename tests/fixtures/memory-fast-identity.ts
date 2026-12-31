@@ -16,19 +16,31 @@ export const fastProtocol = Object.freeze({
     supervision:
         'shared-monotonic-deadline/before-preflight/ipc-cancel/owner-retained-until-leaf-close/v1',
 });
+export const scaleProtocol = Object.freeze({ ...fastProtocol, totalChildMs: 900000 });
+export function componentProtocol(profile: string) {
+    assert.ok(profile === 'fast' || profile === 'scale');
+    return profile === 'scale' ? scaleProtocol : fastProtocol;
+}
 export type FastIdentity = {
     schema: 1;
-    protocol: typeof fastProtocol;
+    protocol: typeof fastProtocol | typeof scaleProtocol;
     files: Record<string, string>;
     ssh: { id: string; manifestSHA256: string; files: Record<string, string> };
     observer: string;
     launchInputs: Record<string, string>;
 };
 const hash = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
-export function validateFastIdentity(value: unknown): asserts value is FastIdentity {
+export function validateFastIdentity(
+    value: unknown,
+    profile = 'fast',
+): asserts value is FastIdentity {
     const identity = value as FastIdentity;
     assert.equal(identity?.schema, 1, 'Missing finite fast identity.');
-    assert.deepEqual(identity.protocol, fastProtocol, 'Fast checkpoint/workload/deadline changed.');
+    assert.deepEqual(
+        identity.protocol,
+        componentProtocol(profile),
+        'Fast checkpoint/workload/deadline changed.',
+    );
     assert.ok(['sampled', 'disabled'].includes(identity.observer));
     assert.deepEqual(Object.keys(identity.files).sort(), [
         'collector',
@@ -57,6 +69,7 @@ export async function fastIdentity(
     observer: string,
     sshRuntime: any,
     argv = process.execArgv,
+    profile = 'fast',
 ): Promise<FastIdentity> {
     assert.equal(
         (process.env.NODE_OPTIONS ?? '').trim(),
@@ -123,12 +136,12 @@ export async function fastIdentity(
     }
     const identity: FastIdentity = {
         schema: 1,
-        protocol: fastProtocol,
+        protocol: componentProtocol(profile),
         files: actual,
         ssh: { id, manifestSHA256: sha256(manifestBytes), files: core.files },
         observer,
         launchInputs,
     };
-    validateFastIdentity(identity);
+    validateFastIdentity(identity, profile);
     return identity;
 }

@@ -92,7 +92,7 @@ export function validateDeclaredMemoryScope(scope: QualificationDriver['memorySc
 export function validateFastMemoryPolicy(policy: any, config: FastConfig) {
     assert.equal(policy.reviewed, true, 'Calibration must be reviewed before enforcement.');
     assert.equal(policy.runtime, `${config.platform}/${config.arch}/${config.node}`);
-    validateFastIdentity(config.contract);
+    validateFastIdentity(config.contract, config.profile);
     assert.equal(config.contract.observer, config.observerMode);
     assert.deepEqual(
         policy.contract,
@@ -153,7 +153,7 @@ export function validateCalibrationMeasurement(
                 Number.isSafeInteger(parent.observedPeakRSSBytes) &&
                 parent.observedPeakRSSBytes >= 0,
         );
-    validateFastIdentity(measurement.config.contract);
+    validateFastIdentity(measurement.config.contract, profile);
     assert.equal(measurement.config.contract.observer, sampled ? 'sampled' : 'disabled');
     assert.equal(parent.contractSHA256, sha256(JSON.stringify(measurement.config.contract)));
     assert.equal(parent.policySHA256, null);
