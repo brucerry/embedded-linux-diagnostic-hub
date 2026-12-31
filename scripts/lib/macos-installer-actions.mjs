@@ -129,6 +129,18 @@ function publicFacts(method, value) {
             assert.equal(typeof value.busyRefusalVerified, 'boolean');
         if ('faultObserved' in value)
             assert.equal(value.faultObserved, 'activation-return-failure');
+        if ('activationRollback' in value) {
+            assert.equal(value.faultObserved, 'activation-return-failure');
+            const rollback = value.activationRollback;
+            assert.deepEqual(Object.keys(rollback).sort(), [
+                'activeAtLaunch',
+                'installedAfter',
+                'installedBefore',
+            ]);
+            for (const identity of Object.values(rollback)) assert.match(identity, /^\d+:\d+$/);
+            assert.notEqual(rollback.installedBefore, rollback.activeAtLaunch);
+            assert.equal(rollback.installedAfter, rollback.installedBefore);
+        }
         return selected([
             'command',
             'exitObserved',
@@ -137,6 +149,7 @@ function publicFacts(method, value) {
             'error',
             'busyRefusalVerified',
             'faultObserved',
+            'activationRollback',
         ]);
     }
     if (method === 'readApplicationData') {
@@ -499,8 +512,9 @@ async function executeMacInstallerActions({ inputs, effects }, completedCases = 
                     assert.equal(interrupted.faultObserved, 'activation-return-failure');
                     assert.deepEqual(await get(fixture), before);
                     preserved(before, await install(fixture, current));
-                    active.interruptionScope =
-                        'injected-helper-operation-failure-not-crash-durability';
+                    active.interruptionScope = interrupted.activationRollback
+                        ? 'native-activation-launch-refusal'
+                        : 'injected-helper-operation-failure-not-crash-durability';
                 } else if (name === 'profile-report-preservation') {
                     const before = await seed(fixture);
                     preserved(before, await install(fixture, current));
@@ -662,9 +676,11 @@ export function validateMacInstallerActionResult(value) {
                         /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?$/.test(item[key]),
                 );
         if ('interruptionScope' in item)
-            assert.equal(
-                item.interruptionScope,
-                'injected-helper-operation-failure-not-crash-durability',
+            assert.ok(
+                [
+                    'injected-helper-operation-failure-not-crash-durability',
+                    'native-activation-launch-refusal',
+                ].includes(item.interruptionScope),
             );
         if ('integrationScope' in item)
             assert.equal(item.integrationScope, 'owned-bundle-only-no-global-registration-claim');
@@ -774,7 +790,7 @@ export async function checkRetainedMacInstallerActions(raw, inputs) {
                     'v' + pkg.version,
                     '--directory',
                     path.posix.dirname(fixture.target),
-                    '--no-launch',
+                    ...(action.facts.activationRollback ? [] : ['--no-launch']),
                 ]);
             }
             return structuredClone(action.facts);

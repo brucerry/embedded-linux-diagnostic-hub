@@ -128,6 +128,36 @@ const after=fs.fstatSync(source);if(total!==before.size||before.dev!==after.dev|
 fs.fsyncSync(target);fs.closeSync(target);fs.closeSync(source);
 `;
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'";
+const activationFault = 'activation-return-failure';
+const installReview = Buffer.from(
+    [
+        '#!/bin/bash',
+        'set -eu',
+        '/bin/cat >/dev/null',
+        'if [ "${HUB_NATIVE_FAULT:-}" = activation-return-failure ]; then',
+        '    printf "open\\n"',
+        'else',
+        '    printf "install\\n"',
+        'fi',
+        '',
+    ].join('\n'),
+);
+const observeLaunchRefusal = Buffer.from(
+    [
+        '#!/bin/bash',
+        'set -eu',
+        'if [ "${HUB_NATIVE_FAULT:-}" != activation-return-failure ]; then exec /usr/bin/open "$@"; fi',
+        '[ "$#" -eq 3 ] && [ "$1" = -n ] && [ "$2" = -a ] && [ "$3" = "$HUB_NATIVE_TARGET" ] || exit 71',
+        'pending="$HUB_NATIVE_APPS/.DiagnosticHub-activation-v1/pending"',
+        '[ -f "$pending" ] && [ -O "$pending" ] && [ ! -L "$pending" ] || exit 72',
+        'active=$(/usr/bin/stat -f "%d:%i" "$HUB_NATIVE_TARGET")',
+        '[ "$active" != "$HUB_NATIVE_ACTIVE_BEFORE" ] || exit 73',
+        'umask 077',
+        '(set -C; printf "%s\\n" "$active" > "$HUB_NATIVE_FAULT_MARKER")',
+        'exit 70',
+        '',
+    ].join('\n'),
+);
 export function offlineHelperSource(bytes) {
     const original = bytes.toString('utf8');
     const fallback =
@@ -300,20 +330,8 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 65536,
                 0o700,
             );
-            io.publish(
-                path.join(root, 'bin/osascript'),
-                Buffer.from('#!/bin/bash\ncat >/dev/null\nprintf "install\\n"\n'),
-                65536,
-                0o700,
-            );
-            io.publish(
-                path.join(root, 'bin/mv'),
-                Buffer.from(
-                    '#!/bin/bash\nset -eu\nif [ "${HUB_NATIVE_FAULT:-}" = activation-return-failure ] && [ "$2" = "$HUB_NATIVE_TARGET" ]; then\n case "$1" in "$HUB_NATIVE_APPS"/.DiagnosticHub-stage.????????/extracted/"Diagnostic Hub.app") (set -C; printf "activation-return-failure\\n" > "$HUB_NATIVE_FAULT_MARKER"); exit 70;; esac\nfi\nexec /bin/mv "$@"\n',
-                ),
-                65536,
-                0o700,
-            );
+            io.publish(path.join(root, 'bin/osascript'), installReview, 65536, 0o700);
+            io.publish(path.join(root, 'bin/open'), observeLaunchRefusal, 65536, 0o700);
             for (const role of ['current', 'prior']) {
                 const selected = admitted.packages[role],
                     dir = path.join(root, 'mirrors', role);
@@ -392,7 +410,7 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             const value = record(fixture),
                 selected = selectedPackage(input);
             assert.ok(Object.keys(options).every((key) => ['expectBusy', 'fault'].includes(key)));
-            if (options.fault) assert.equal(options.fault, 'activation-return-failure');
+            if (options.fault) assert.equal(options.fault, activationFault);
             const useLegacyHelper = selected === admitted.packages.prior && hasExactLegacyPrior;
             if (useLegacyHelper) {
                 assert.equal(fixture.id, 'macos-bundle:update-distinct-version');
@@ -407,6 +425,20 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                     macV052Launcher.sha256,
                 );
             }
+            const applications = path.dirname(fixture.target);
+            const pending = path.join(applications, '.DiagnosticHub-activation-v1/pending');
+            const marker = path.join(fixture.root, 'evidence/fault-fired');
+            const bundleIdentity = () => {
+                const [bundle] = io.tree(fixture.target, value.installed.inventory);
+                assert.equal(bundle.path, '.');
+                assert.equal(bundle.kind, 'directory');
+                return bundle.dev + ':' + bundle.ino;
+            };
+            let installedBefore;
+            if (options.fault) {
+                assert.ok(value.installed && io.absent(pending) && io.absent(marker));
+                installedBefore = bundleIdentity();
+            }
             const env = {
                 PATH: path.join(root, 'bin') + ':/usr/bin:/bin:/usr/sbin:/sbin',
                 HOME: path.join(fixture.root, 'home'),
@@ -415,9 +447,10 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                 HUB_NATIVE_MAP: maps[selected.zipSHA256],
                 HUB_NATIVE_FAULT: options.fault ?? '',
                 HUB_NATIVE_TARGET: fixture.target,
-                HUB_NATIVE_APPS: path.dirname(fixture.target),
+                HUB_NATIVE_APPS: applications,
                 HUB_NATIVE_LEGACY_DOWNLOAD: useLegacyHelper ? '1' : '0',
-                HUB_NATIVE_FAULT_MARKER: path.join(fixture.root, 'evidence/fault-fired'),
+                HUB_NATIVE_FAULT_MARKER: marker,
+                ...(installedBefore ? { HUB_NATIVE_ACTIVE_BEFORE: installedBefore } : {}),
             };
             const returned = await io.child(
                 '/bin/bash',
@@ -426,8 +459,8 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
                     '--version',
                     'v' + selected.version,
                     '--directory',
-                    path.dirname(fixture.target),
-                    '--no-launch',
+                    applications,
+                    ...(options.fault ? [] : ['--no-launch']),
                 ],
                 env,
                 NATIVE_WORKSPACE,
@@ -450,11 +483,22 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             if (options.expectBusy)
                 result.busyRefusalVerified = /Quit Diagnostic Hub/.test(returned.stderr);
             else if (options.fault) {
+                const observed = /^(\d+:\d+)\n$/.exec(io.read(marker, 64).toString());
+                assert.ok(observed, 'The native activation never reached the refused launch.');
+                assert.notEqual(observed[1], installedBefore);
+                const installedAfter = bundleIdentity();
                 assert.equal(
-                    io.read(env.HUB_NATIVE_FAULT_MARKER, 64).toString(),
-                    'activation-return-failure\n',
+                    installedAfter,
+                    installedBefore,
+                    'Native rollback did not restore the old bundle.',
                 );
+                assert.ok(io.absent(pending), 'Native rollback left a pending activation record.');
                 result.faultObserved = options.fault;
+                result.activationRollback = {
+                    installedBefore,
+                    activeAtLaunch: observed[1],
+                    installedAfter,
+                };
             } else {
                 const observed = io.tree(fixture.target, selected.inventory);
                 const info = parseMacBundleInfo(

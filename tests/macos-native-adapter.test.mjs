@@ -300,7 +300,9 @@ function model(options = {}) {
         const version = args[2].slice(1),
             target = env.HUB_NATIVE_TARGET;
         if (env.HUB_NATIVE_FAULT) {
-            write(env.HUB_NATIVE_FAULT_MARKER, 'activation-return-failure\n');
+            assert.equal(env.HUB_NATIVE_ACTIVE_BEFORE, '1:7');
+            assert.notEqual(args.at(-1), '--no-launch');
+            write(env.HUB_NATIVE_FAULT_MARKER, '1:8\n');
             return {
                 command: [exe, ...args],
                 exitObserved: true,
@@ -924,6 +926,15 @@ test('complete native-labelled adapter action path executes only inert substitut
     assert.equal(result.state.actions.result.status, 'verified');
     assert.equal(result.state.actions.result.cases.length, 9);
     assert.equal(result.state.actions.result.qualificationStatus, 'unverified');
+    const interruption = result.state.actions.result.cases.find(
+        ({ id }) => id === 'macos-bundle:interrupted-recovery',
+    );
+    assert.equal(interruption.interruptionScope, 'native-activation-launch-refusal');
+    assert.deepEqual(
+        interruption.actions.find(({ facts }) => facts?.activationRollback).facts
+            .activationRollback,
+        { installedBefore: '1:7', activeAtLaunch: '1:8', installedAfter: '1:7' },
+    );
     assert.equal(m.log.filter(([name]) => name === 'child').length, 15);
     assert.equal(m.log.filter(([name]) => name === 'app-launch').length, 8);
     assert.equal(m.log.filter(([name]) => name === 'normal-quit').length, 8);
@@ -963,7 +974,7 @@ test('complete native-labelled adapter action path executes only inert substitut
     for (const [, exe, args, env] of m.log.filter(([name]) => name === 'child')) {
         assert.equal(exe, '/bin/bash');
         assert.ok(args[0].startsWith(m.root + '/bin/'));
-        assert.equal(args.at(-1), '--no-launch');
+        assert.equal(args.includes('--no-launch'), !env.HUB_NATIVE_FAULT);
         assert.deepEqual(
             Object.keys(env).sort(),
             [
@@ -974,6 +985,7 @@ test('complete native-labelled adapter action path executes only inert substitut
                 'HUB_NATIVE_LEGACY_DOWNLOAD',
                 'HUB_NATIVE_MAP',
                 'HUB_NATIVE_TARGET',
+                ...(env.HUB_NATIVE_FAULT ? ['HUB_NATIVE_ACTIVE_BEFORE'] : []),
                 'LANG',
                 'PATH',
                 'TMPDIR',
