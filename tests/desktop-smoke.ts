@@ -14,8 +14,19 @@ import { clockOutput } from './fixtures/device-clock';
 import { nativeWindowCycles } from './native-window-cycles';
 import { captureNativeScreenshot } from './fixtures/native-capture';
 import { launchWindowsPortableDesktop } from './fixtures/windows-portable-desktop';
+import { observePackagedDesktopGC } from './fixtures/packaged-gc-probe';
 
 async function main() {
+    const gcMode = process.env.HUB_DESKTOP_GC_MODE;
+    if (
+        gcMode !== undefined &&
+        ((gcMode !== 'normal' && gcMode !== 'forced') ||
+            !process.env.HUB_TEST_EXECUTABLE ||
+            process.env.HUB_TEST_SANDBOX !== '1')
+    )
+        throw Error(
+            'A desktop GC observation requires a selected packaged executable and its sandbox.',
+        );
     const temporary = await realpath(await mkdtemp(path.join(tmpdir(), 'diagnostic-hub-smoke-')));
     const reportFile = path.join(temporary, 'report.json');
     const hostKey = generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey.export({
@@ -217,6 +228,9 @@ async function main() {
         page.on('worker', () => historyWorkers++);
         await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible();
         await expect(page.getByText('NOT CONNECTED', { exact: true })).toBeVisible();
+        const startupGC = gcMode
+            ? await observePackagedDesktopGC(desktop, page, gcMode)
+            : undefined;
         await expect(page.locator('.metric-card, .hardware-tile')).toHaveCount(0);
         await expect(
             page.getByRole('button', { name: 'Export report', exact: true }),
@@ -1070,6 +1084,19 @@ async function main() {
             await desktop.evaluate(({ app }) => {
                 app.quit = (app as typeof app & { realQuit: typeof app.quit }).realQuit;
             });
+        }
+        if (gcMode && startupGC) {
+            const finalGC = await observePackagedDesktopGC(desktop, page, gcMode);
+            expect(finalGC.pid).toBe(startupGC.pid);
+            console.log(
+                JSON.stringify({
+                    kind: 'shipped-desktop-functional-gc',
+                    gcMode,
+                    startup: startupGC,
+                    afterFunctions: finalGC,
+                    releaseAcceptance: false,
+                }),
+            );
         }
         console.log(
             'Native update smoke passed: trusted IPC, release check, restart guards' +

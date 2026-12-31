@@ -8,6 +8,7 @@ import { openWebArchiveBytes } from '../../scripts/lib/inner-archive-inspection.
 import { createReport } from '../../shared/report';
 import { demoSnapshot } from '../fixtures/snapshots';
 import { gatewayFixture } from '../fixtures/gateway';
+import { observePageCollection } from '../fixtures/packaged-gc-probe';
 
 const hash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -18,6 +19,14 @@ test('portable production website works at a nested URL on desktop and mobile', 
     browserName,
 }, testInfo) => {
     test.setTimeout(60000);
+    const gcMode = process.env.HUB_WEB_GC_MODE ?? 'normal';
+    assert.ok(gcMode === 'normal' || gcMode === 'forced', 'Unexpected Web GC mode.');
+    const gcCheckpoints: string[] = [];
+    const checkpoint = async (name: string) => {
+        if (gcMode === 'normal') return;
+        await observePageCollection(page);
+        gcCheckpoints.push(name);
+    };
     const { version } = JSON.parse(await readFile('package.json', 'utf8'));
     const asset = `Diagnostic-Hub-Web-${version}.zip`;
     const zip = await readFile(path.join('release', asset));
@@ -122,6 +131,7 @@ test('portable production website works at a nested URL on desktop and mobile', 
         const downloaded = page.waitForEvent('download');
         await page.getByRole('button', { name: 'Export report', exact: true }).click();
         expect((await downloaded).suggestedFilename()).toMatch(/\.json$/);
+        await checkpoint('imported-report-exported');
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.getByRole('textbox', { name: 'Search diagnostics' })).toBeVisible();
         expect(
@@ -222,6 +232,7 @@ test('portable production website works at a nested URL on desktop and mobile', 
             await expect(
                 page.getByRole('region', { name: 'Device time', exact: true }),
             ).toContainText('SSH disconnected');
+            await checkpoint('gateway-session-disconnected');
         } finally {
             await page.goto('about:blank').catch(() => {});
             await gateway.close();
@@ -232,9 +243,25 @@ test('portable production website works at a nested URL on desktop and mobile', 
         ).toHaveCount(0);
         expect(errors).toEqual([]);
         expect(hash(await readFile(path.join('release', asset)))).toBe(archive.sha256);
+        assert.deepEqual(
+            gcCheckpoints,
+            gcMode === 'forced' ? ['imported-report-exported', 'gateway-session-disconnected'] : [],
+        );
         await testInfo.attach('portable-web-archive', {
             contentType: 'application/json',
             body: JSON.stringify({ archive, browser: browserName, version: browser.version() }),
+        });
+        await testInfo.attach('shipped-web-functional-gc', {
+            contentType: 'application/json',
+            body: JSON.stringify({
+                kind: 'shipped-web-functional-gc',
+                archive,
+                browser: browserName,
+                version: browser.version(),
+                gcMode,
+                gcCheckpoints,
+                releaseAcceptance: false,
+            }),
         });
     } finally {
         await new Promise<void>((resolve, reject) =>

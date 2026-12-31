@@ -282,6 +282,7 @@ if (mode === 'build-setup') {
             run(id, [node, tsx, 'tests/desktop-smoke.ts'], {
                 HUB_TEST_EXECUTABLE: executable,
                 HUB_TEST_SANDBOX: '1',
+                HUB_DESKTOP_GC_MODE: 'normal',
                 ...extra,
             });
         const windows = (id, executable, extra = {}) =>
@@ -289,6 +290,7 @@ if (mode === 'build-setup') {
                 HUB_TEST_EXECUTABLE: executable,
                 HUB_TEST_SANDBOX: '1',
                 HUB_NATIVE_CYCLES: '100',
+                HUB_DESKTOP_GC_MODE: 'forced',
                 ...extra,
             });
         if (lane.platform === 'win32') {
