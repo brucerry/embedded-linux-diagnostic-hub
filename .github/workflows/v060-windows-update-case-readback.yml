@@ -1,0 +1,93 @@
+name: Replay exact Windows installer update evidence
+
+on:
+    push:
+        branches: [ci/v060-readback-windows-update-case]
+
+permissions:
+    actions: read
+    contents: read
+
+jobs:
+    readback:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-24.04
+        timeout-minutes: 12
+        env:
+            OBSERVATION_RUN: '52919478767'
+            OBSERVATION_JOB: '163835863037'
+            OBSERVER_SOURCE: 418d1297e38511718f2ada59b5bbd8b55b809008
+            OBSERVATION_ARTIFACT: '18311318948'
+            OBSERVATION_SHA256: 98481772e9e341988d0f39a5a4c71f67cca7aebe4bb7870e2a18527aab942c5f
+            OBSERVATION_BYTES: '2173'
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Verify the original native job and both exact artifact carriers
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  dir="$RUNNER_TEMP/windows-update"
+                  mkdir "$dir" validation
+                  endpoint="repos/$GITHUB_REPOSITORY/actions"
+                  gh api "$endpoint/jobs/$OBSERVATION_JOB" > "$dir/job.json"
+                  jq -e --arg run "$OBSERVATION_RUN" --arg sha "$OBSERVER_SOURCE" '
+                    (.run_id|tostring) == $run and .head_sha == $sha and .run_attempt == 1
+                    and .conclusion == "success"
+                    and any(.steps[]; .name == "Verify native Windows confirm and exact installed outcome" and .conclusion == "success")
+                  ' "$dir/job.json" >/dev/null
+                  gh api "$endpoint/artifacts/$OBSERVATION_ARTIFACT" > "$dir/artifact.json"
+                  jq -e --arg id "$OBSERVATION_ARTIFACT" --arg run "$OBSERVATION_RUN"                     --arg sha "$OBSERVER_SOURCE" --arg digest "sha256:$OBSERVATION_SHA256"                     --arg bytes "$OBSERVATION_BYTES" '
+                    (.id|tostring) == $id and .digest == $digest and (.size_in_bytes|tostring) == $bytes and .expired == false
+                    and .name == "f133128-windows-native-distinct-update-readback"
+                    and (.workflow_run.id|tostring) == $run and .workflow_run.head_sha == $sha
+                    and .workflow_run.repository_id == 1405501450 and .workflow_run.head_repository_id == 1405501450
+                  ' "$dir/artifact.json" >/dev/null
+                  gh api "$endpoint/artifacts/$OBSERVATION_ARTIFACT/zip" 2>/dev/null > "$dir/witness.zip"
+                  test "$(wc -c < "$dir/witness.zip")" -eq "$OBSERVATION_BYTES"
+                  printf '%s  %s\n' "$OBSERVATION_SHA256" "$dir/witness.zip" | sha256sum -c -
+                  python3 -I -B - "$dir/witness.zip" <<'PY'
+                  import stat
+                  import sys
+                  from pathlib import Path
+                  from zipfile import ZipFile
+
+                  root = Path('validation/observed')
+                  root.mkdir(mode=0o700)
+                  with ZipFile(sys.argv[1]) as archive:
+                      assert sorted(archive.namelist()) == ['native-update.json', 'protected-pair.json']
+                      for row in archive.infolist():
+                          assert not row.is_dir() and not stat.S_ISLNK(row.external_attr >> 16)
+                          assert 0 < row.file_size <= 32 * 1024
+                          data = archive.read(row)
+                          assert len(data) == row.file_size
+                          with (root / row.filename).open('xb') as output:
+                              output.write(data)
+                  PY
+                  selector="7a667f5c712c05a4d2ff21c704fd0b04d589bce5"
+                  git fetch --no-tags --depth=1 origin "$selector"
+                  test "$(git rev-parse FETCH_HEAD)" = "$selector"
+                  git show "$selector:scripts/ci/stage-f133128-publication-preflight.py" > "$dir/stage.py"
+                  python3 -I -B "$dir/stage.py" win32-x64 validation/windows-staged "$RUNNER_TEMP"
+            - name: Re-read all native update facts and challenge the evidence bindings
+              run: |
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node --test tests/linux-folder-update-evidence.test.mjs tests/macos-offline-process-readback.test.mjs
+                  node scripts/ci/replay-staged-windows-distinct-update.mjs validation/observed validation/windows-staged validation/windows-update-readback
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: f133128-windows-installer-update-case-replay
+                  path: validation/windows-update-readback/
+                  if-no-files-found: error
+                  retention-days: 30
