@@ -1,0 +1,108 @@
+name: Verify the live reviewed e958bf2 Linux memory policy
+
+on:
+    push:
+        branches: [ci/v060-e958bf2-live-policy-root-check1]
+
+permissions:
+    contents: read
+
+jobs:
+    linux-fast:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 12
+        env:
+            CANDIDATE: e958bf2fbbdda1201e0d074d1fa7a9fcf2edf371
+            TREE: 445cc2ce1797bf96e35dad2a5b23662e666064e0
+            TRIAL: 21dc23ac3dc4a3c532ad8bbe91752510f83c47df
+            APPROVED_SHA256: 1e00bc2d3180b683bccc679e279cc63a65949bd0c45a81a938e573febd3b4928
+            APPROVED_BYTES: '9059'
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - name: Pin the shipping checkout and recover the independently reviewed bytes
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  path="$RUNNER_TEMP/e958bf2-reviewed-policy.json"
+                  git fetch --no-tags --depth=1 origin "$TRIAL"
+                  test "$(git rev-parse FETCH_HEAD)" = "$TRIAL"
+                  git show "$TRIAL:.github/v060-linux-fast-reviewed-candidate.b64" | base64 --decode > "$path"
+                  test "$(wc -c < "$path")" -eq "$APPROVED_BYTES"
+                  printf '%s  %s\n' "$APPROVED_SHA256" "$path" | sha256sum --check --status
+                  approved=$(cat "$path")
+                  printf '::add-mask::%s\n' "${approved//%/%25}"
+            - name: Verify both repository Actions Variables against the approved UTF-8 bytes
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  mkdir -p validation/memory
+                  node --input-type=module <<'JS'
+                  import { createHash } from 'node:crypto';
+                  import { readFile, writeFile } from 'node:fs/promises';
+                  import path from 'node:path';
+                  const env = process.env;
+                  const approved = await readFile(path.join(env.RUNNER_TEMP, 'e958bf2-reviewed-policy.json'));
+                  const actual = Buffer.from(env.HUB_MEMORY_POLICY_JSON ?? '', 'utf8');
+                  const sha256 = createHash('sha256').update(actual).digest('hex');
+                  const proof = {
+                      sourceCommit: env.CANDIDATE,
+                      sourceTree: env.TREE,
+                      runId: env.GITHUB_RUN_ID,
+                      runAttempt: env.GITHUB_RUN_ATTEMPT,
+                      approvedBytes: approved.length,
+                      observedBytes: actual.length,
+                      approvedSHA256: env.APPROVED_SHA256,
+                      observedPolicySHA256: sha256,
+                      exactPolicy: approved.equals(actual) && sha256 === env.APPROVED_SHA256,
+                      exactSHA256: env.HUB_MEMORY_POLICY_SHA256 === env.APPROVED_SHA256,
+                  };
+                  await writeFile('validation/memory/e958bf2-variables-readback.json', JSON.stringify(proof) + '\n', { flag: 'wx' });
+                  if (!proof.exactPolicy || !proof.exactSHA256) {
+                      process.stderr.write('The repository variable pair differs from the approved policy.\n');
+                      process.exitCode = 1;
+                  } else {
+                      console.log(`Verified both repository variables and ${actual.length} exact UTF-8 bytes.`);
+                  }
+                  JS
+            - name: Install the locked Linux release dependencies
+              run: |
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Stage and enforce the approved policy through the Linux fast release gate
+              timeout-minutes: 3
+              env:
+                  HUB_MEMORY_POLICY_JSON: ${{ vars.HUB_MEMORY_POLICY_JSON }}
+                  HUB_MEMORY_POLICY_SHA256: ${{ vars.HUB_MEMORY_POLICY_SHA256 }}
+              run: |
+                  set -euo pipefail
+                  test "$HUB_MEMORY_POLICY_SHA256" = "$APPROVED_SHA256"
+                  cmp -s "$RUNNER_TEMP/e958bf2-reviewed-policy.json" <(printf '%s' "$HUB_MEMORY_POLICY_JSON")
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/ci-runtime.json
+                  node scripts/memory-runtime.mjs --entry=policy --policy-kind=fast --profile=fast --out=validation/memory/ci-policy-stage.json
+                  policy_path=$(node -e 'const p=JSON.parse(require("node:fs").readFileSync("validation/memory/ci-policy-stage.json","utf8")); if(p.status!=="staged-reviewed-policy-bytes"||p.policySHA256!==process.env.HUB_MEMORY_POLICY_SHA256||typeof p.policyPath!=="string"||!require("node:path").isAbsolute(p.policyPath))process.exit(1);process.stdout.write(p.policyPath)')
+                  npm run test:memory:fast -- --policy="$policy_path" --policy-sha256="$HUB_MEMORY_POLICY_SHA256" --out=validation/memory/ci-fast
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: e958bf2-live-linux-fast-policy-evidence
+                  path: |
+                      validation/memory/
+                      validation/memory-runtime/
+                  if-no-files-found: warn
+                  retention-days: 30
