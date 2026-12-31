@@ -1,0 +1,769 @@
+name: Observe exact v0.6.0 staged installers and packaged workloads in both GC modes
+'on':
+    push:
+        branches:
+            - ci/v060-staged-qualification-b497040
+permissions:
+    contents: read
+    actions: read
+env:
+    CANDIDATE: b497040e2cf4097ff86d4e11357ede166603c034
+    TREE: db758396271c8ade11c1afaf45bebdeae20141e0
+jobs:
+    linux:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: |
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^{tree})" = "$TREE"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Prepare the private SDK for the native Linux build
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build the exact Linux distribution archives
+              run: |
+                  set -euo pipefail
+                  PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
+                  npm run verify:linux
+                  GITHUB_SHA="$CANDIDATE" node scripts/record-linux-build.mjs
+                  npm run checksums
+            - name: Exercise packaged SSH, trust, reports and updates on the shipping AppImage
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_APPIMAGE: '1'
+                  HUB_TEST_EXECUTABLE:
+                      ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
+                  HUB_NATIVE_CYCLES: '100'
+              run: |
+                  set -euo pipefail
+                  for gc_mode in normal forced; do
+                      HUB_DESKTOP_GC_MODE="$gc_mode" xvfb-run -a node --import tsx tests/desktop-smoke.ts
+                  done
+            - name: Exercise the actual shipping folder archive
+              env:
+                  HUB_TEST_SANDBOX: '1'
+              run: |
+                  set -euo pipefail
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-shipped-folder.XXXXXXXX")"
+                  (cd release && sha256sum -c Diagnostic-Hub-linux-x64.tar.gz.sha256)
+                  tar --no-same-owner --no-same-permissions -xzf release/Diagnostic-Hub-linux-x64.tar.gz -C "$scratch"
+                  export HUB_TEST_EXECUTABLE="$scratch/Diagnostic-Hub-linux-x64/AppRun"
+                  export HUB_STAGED_ASSET=Diagnostic-Hub-linux-x64.tar.gz
+                  export HUB_STAGED_IDENTITY="$RUNNER_TEMP/shipped-folder-runtime.json"
+                  xvfb-run -a node --import tsx tests/staged-artifact-native.mts
+                  for gc_mode in normal forced; do
+                      HUB_DESKTOP_GC_MODE="$gc_mode" xvfb-run -a node --import tsx tests/desktop-smoke.ts
+                  done
+            - name: Record staged artifact hashes
+              id: hashes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf 'appimage_sha256=%s\n' "$(sha256sum Diagnostic-Hub-linux-x64.AppImage | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+                  printf 'folder_sha256=%s\n' "$(sha256sum Diagnostic-Hub-linux-x64.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+                  printf 'info_sha256=%s\n' "$(sha256sum linux-build-info.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            - name: Retain staged-linux-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-linux-${{ github.run_attempt }}
+                  path: |-
+                      release/Diagnostic-Hub-linux-x64.AppImage
+                      release/Diagnostic-Hub-linux-x64.AppImage.sha256
+                      release/Diagnostic-Hub-linux-x64.tar.gz
+                      release/Diagnostic-Hub-linux-x64.tar.gz.sha256
+                      release/linux-build-info.json
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Retain staged-linux-consumer-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-linux-consumer-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/shipped-folder-runtime.json
+                  if-no-files-found: error
+                  retention-days: 30
+        outputs:
+            appimage_sha256: ${{ steps.hashes.outputs.appimage_sha256 }}
+            folder_sha256: ${{ steps.hashes.outputs.folder_sha256 }}
+            info_sha256: ${{ steps.hashes.outputs.info_sha256 }}
+    windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE -or
+                      (git rev-parse 'HEAD^{tree}') -ne $env:TREE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - name: Build the shipping Setup from the verified Windows payload
+              shell: pwsh
+              run: |
+                  $env:GITHUB_SHA = $env:CANDIDATE
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run checksums
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Read sandboxed runtime identity from the stock portable executable
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_STAGED_ASSET: Diagnostic-Hub.exe
+                  HUB_STAGED_IDENTITY: ${{ runner.temp }}/portable-runtime.json
+              run: node --import tsx tests/staged-artifact-native.mts
+            - name: Exercise the same portable executable in both GC modes
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_TEST_WINDOWS_PORTABLE: '1'
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              shell: pwsh
+              run: |
+                  foreach ($mode in @('normal', 'forced')) {
+                      $env:HUB_DESKTOP_GC_MODE = $mode
+                      node --import tsx tests/desktop-smoke.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+            - name: Record staged artifact hashes
+              id: hashes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf 'portable_sha256=%s\n' "$(sha256sum Diagnostic-Hub.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+                  printf 'setup_sha256=%s\n' "$(sha256sum Diagnostic-Hub-Windows-x64-Setup.exe | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            - name: Retain staged-windows-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-windows-${{ github.run_attempt }}
+                  path: |-
+                      release/Diagnostic-Hub.exe
+                      release/Diagnostic-Hub.exe.sha256
+                      release/build-info.json
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe*
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Retain staged-windows-consumer-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-windows-consumer-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/portable-runtime.json
+                  if-no-files-found: error
+                  retention-days: 30
+        outputs:
+            portable_sha256: ${{ steps.hashes.outputs.portable_sha256 }}
+            setup_sha256: ${{ steps.hashes.outputs.setup_sha256 }}
+    web:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: |
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^{tree})" = "$TREE"
+                  npm ci --ignore-scripts
+                  npx --no-install playwright install --with-deps chromium firefox webkit
+            - name: Build the shipping Web and Gateway archives
+              run: |
+                  npm run package:web
+                  npm run package:gateway
+                  npm run checksums
+            - name: Record staged artifact hashes
+              id: hashes
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf 'web_sha256=%s\n' "$(sha256sum Diagnostic-Hub-Web-0.6.0.zip | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+                  printf 'gateway_sha256=%s\n' "$(sha256sum Diagnostic-Hub-Gateway-0.6.0.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+            - name: Retain staged-web-gateway-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-web-gateway-${{ github.run_attempt }}
+                  path: |-
+                      release/Diagnostic-Hub-Web-0.6.0.zip
+                      release/Diagnostic-Hub-Web-0.6.0.zip.sha256
+                      release/Diagnostic-Hub-Gateway-0.6.0.tar.gz
+                      release/Diagnostic-Hub-Gateway-0.6.0.tar.gz.sha256
+                  if-no-files-found: error
+                  retention-days: 30
+        outputs:
+            web_sha256: ${{ steps.hashes.outputs.web_sha256 }}
+            gateway_sha256: ${{ steps.hashes.outputs.gateway_sha256 }}
+    linux-installers:
+        needs: linux
+        runs-on: ubuntu-22.04
+        timeout-minutes: 70
+        env:
+            CANDIDATE_SOURCE: b497040e2cf4097ff86d4e11357ede166603c034
+            APPIMAGE_SHA256: ${{ needs.linux.outputs.appimage_sha256 }}
+            FOLDER_SHA256: ${{ needs.linux.outputs.folder_sha256 }}
+            INFO_SHA256: ${{ needs.linux.outputs.info_sha256 }}
+        defaults:
+            run:
+                working-directory: candidate
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE_SOURCE }}
+                  path: candidate
+                  persist-credentials: false
+            - name: Bind the frozen candidate and the diagnostic-only observer revisions
+              run: |
+                  set -euo pipefail
+                  test "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD^)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE_SOURCE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+            - uses: actions/download-artifact@v4
+              with:
+                  name: staged-linux-${{ github.run_attempt }}
+                  path: candidate/release
+            - name: Verify the previously selected staged installer bytes
+              run: |
+                  set -euo pipefail
+                  cd release
+                  printf '%s  %s\n' "$APPIMAGE_SHA256" Diagnostic-Hub-linux-x64.AppImage \
+                      "$FOLDER_SHA256" Diagnostic-Hub-linux-x64.tar.gz "$INFO_SHA256" linux-build-info.json \
+                      | sha256sum --check --strict
+                  sha256sum -c Diagnostic-Hub-linux-x64.AppImage.sha256 Diagnostic-Hub-linux-x64.tar.gz.sha256
+            - name: Prepare isolated offline Linux desktop and the pinned SDK
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  if ! command -v xwininfo || ! command -v xprop || ! command -v xvfb-run || ! command -v xauth; then
+                      sudo -n apt-get update -qq
+                      sudo -n apt-get install -y --no-install-recommends xvfb xauth x11-utils
+                  fi
+                  sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                    /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs \
+                    /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true
+                  python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Independently build a synthetic managed 0.5.99 predecessor, not public v0.5.2
+              shell: bash
+              timeout-minutes: 16
+              run: |
+                  set -euo pipefail
+                  stamp="$(mktemp -d "$RUNNER_TEMP/hub-synthetic-predecessor.XXXXXXXX")"
+                  work="$stamp/worktree"
+                  git clone --shared --no-checkout "$GITHUB_WORKSPACE/candidate" "$work"
+                  git -C "$work" remote set-url origin https://github.com/brucerry/embedded-linux-diagnostic-hub.git
+                  git -C "$work" checkout --detach "$CANDIDATE_SOURCE"
+                  mkdir "$GITHUB_WORKSPACE/candidate/release-predecessor"
+                  cd "$work"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {readFileSync,writeFileSync} from 'node:fs';
+                  for (const [file, expected] of [['package.json',1],['package-lock.json',2]]) {
+                      const raw=readFileSync(file,'utf8');
+                      const original=JSON.parse(raw);
+                      const pin=file==='package-lock.json';
+                      assert.equal(original.version,'0.6.0');
+                      if(pin) assert.equal(original.packages[''].version,'0.6.0');
+                      let count=0;
+                      const rewritten=raw.replace(/"version": "0\.6\.0"/g,()=>{
+                          if (++count>expected) throw Error('Unexpected version match.');
+                          return '"version": "0.5.99"';
+                      });
+                      assert.equal(count,expected);
+                      original.version='0.5.99';
+                      if(pin) original.packages[''].version='0.5.99';
+                      assert.deepEqual(JSON.parse(rewritten),original);
+                      writeFileSync(file,rewritten);
+                  }
+                  JS
+                  git diff --name-only | diff -u - <(printf '%s\n' package-lock.json package.json)
+                  export XDG_CACHE_HOME="$(mktemp -d "$stamp/cache.XXXXXXXX")"
+                  export ELECTRON_CACHE="$XDG_CACHE_HOME/electron"
+                  export ELECTRON_BUILDER_CACHE="$XDG_CACHE_HOME/electron-builder"
+                  export npm_config_cache="$XDG_CACHE_HOME/npm"
+                  export npm_config_fetch_retries=0
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  export ESBUILD_BINARY_PATH="$PWD/node_modules/@esbuild/linux-x64/bin/esbuild"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" run package:linux
+                  DIAGNOSTIC_HUB_LINUX_VERIFY_PHASES=1 "$HUB_PRIVATE_NODE" scripts/verify-linux-package.mjs release
+                  export HUB_SYNTHETIC_TREE="$(git rev-parse 'HEAD^{tree}')"
+                  "$HUB_PRIVATE_NODE" --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import {createHash} from 'node:crypto';
+                  import {createReadStream,copyFileSync,constants,readFileSync,statSync,writeFileSync} from 'node:fs';
+                  import path from 'node:path';
+                  import {extractFile} from '@electron/asar';
+                  const name='Diagnostic-Hub-linux-x64.tar.gz', version='0.5.99';
+                  assert.equal(JSON.parse(extractFile('release/linux-unpacked/resources/app.asar','package.json')).version,version);
+                  const output=path.join(process.env.GITHUB_WORKSPACE,'candidate','release-predecessor');
+                  const target=path.join(output,name);
+                  copyFileSync(path.join('release',name),target,constants.COPYFILE_EXCL);
+                  copyFileSync('release/Diagnostic-Hub-linux-x64.AppImage',path.join(output,'Diagnostic-Hub-linux-x64.AppImage'),constants.COPYFILE_EXCL);
+                  async function sha(file){ const h=createHash('sha256'); for await(const b of createReadStream(file)) h.update(b); return h.digest('hex'); }
+                  const artifact={name,bytes:statSync(target).size,sha256:await sha(target)};
+                  assert.equal(artifact.sha256,await sha(path.join('release',name)));
+                  const metadata={kind:'synthetic-managed-predecessor',sourceCommit:process.env.CANDIDATE_SOURCE,sourceTree:process.env.HUB_SYNTHETIC_TREE,version,artifact,versionOnlyOverrides:{
+                    packageJSON:await sha('package.json'),lockJSON:await sha('package-lock.json'),
+                  }};
+                  writeFileSync(path.join(output,'synthetic-build.json'),JSON.stringify(metadata)+'\n',{flag:'wx',mode:0o600});
+                  JS
+            - name: Stage the exact-source test imports and generate an application-format report
+              run: |
+                  set -euo pipefail
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  "$HUB_PRIVATE_NODE" "$HUB_PRIVATE_NPM" ci --ignore-scripts --no-audit --no-fund --fetch-retries=0
+                  cp "$GITHUB_WORKSPACE/scripts/ci/linux-menu-packaged-envelope.mts" scripts/ci/
+                  cp "$GITHUB_WORKSPACE/scripts/ci/linux-saved-profile-fixture.mts" scripts/ci/
+                  test "$(git diff --name-only)" = scripts/ci/linux-menu-packaged-envelope.mts
+                  cmp scripts/ci/linux-menu-packaged-envelope.mts "$GITHUB_WORKSPACE/scripts/ci/linux-menu-packaged-envelope.mts"
+                  cmp scripts/ci/linux-saved-profile-fixture.mts "$GITHUB_WORKSPACE/scripts/ci/linux-saved-profile-fixture.mts"
+                  profile_fixture="$(mktemp -d "$HOME/.hub-valid-profile.XXXXXXXX")"
+                  "$HUB_PRIVATE_NODE" --import tsx scripts/ci/linux-saved-profile-fixture.mts "$profile_fixture"
+                  printf 'HUB_VALID_PROFILE_FIXTURE=%s\n' "$profile_fixture" >> "$GITHUB_ENV"
+            - name: Observe all required folder installer cases on the same staged archive
+              shell: bash
+              timeout-minutes: 35
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  umask 022
+                  for mode in --same-run-lifecycle --same-run-repair --same-run-recovery --distinct-update-only; do
+                  echo PACKAGED_OFFLINE_XVFB_START
+                  # Keep the Xvfb supervisor outside PID 1; only the tested app and
+                  # installer enter the loopback-only network/mount/PID namespace.
+                  /usr/bin/timeout 500s /usr/bin/xvfb-run -a -e /dev/stderr -s "-screen 0 1280x800x24 -nolisten tcp" \
+                    /bin/bash -c '
+                      set -euo pipefail
+                      echo PACKAGED_OFFLINE_DISPLAY_READY
+                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                        /bin/bash -c "$4" _ \
+                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                        /usr/bin/env -i HOME="$HOME" PATH="/usr/bin:/bin" DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" DEBUG="pw:browser" \
+                        GITHUB_SHA="$CANDIDATE_SOURCE" GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /bin/bash -c "$5" _ \
+                        "$3" --import tsx scripts/ci/linux-menu-packaged-envelope.mts "$6"
+                    ' _ "$uid" "$gid" "$HUB_PRIVATE_NODE" \
+                      '/usr/sbin/ip link set lo up && exec "$@"' \
+                      'set -euo pipefail; echo PACKAGED_OFFLINE_NAMESPACE_READY; /usr/bin/timeout 10s /usr/bin/python3 -I -B scripts/ci/linux-offline-display-probe.py; echo PACKAGED_OFFLINE_X11_READY; if /usr/bin/timeout 5s /usr/bin/unshare --user --map-root-user /usr/bin/true; then echo PACKAGED_OFFLINE_USERNS_AVAILABLE; else echo PACKAGED_OFFLINE_USERNS_UNAVAILABLE; fi; exec "$@"' "$mode"
+                  done
+            - name: Exercise the native lifecycle and bounded recovery observer
+              timeout-minutes: 24
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  uid="$(id -u)"
+                  gid="$(id -g)"
+                  test "$uid" -gt 0
+                  fixture="$(mktemp -d "$HOME/.hub-managed-ci.XXXXXXXX")"
+                  rmdir "$fixture"
+                  printf 'HUB_MANAGED_FIXTURE=%s\n' "$fixture" >> "$GITHUB_ENV"
+                  export HUB_RUN_CANDIDATE="$PWD/release"
+                  export HUB_RUN_PREDECESSOR="$PWD/release-predecessor"
+                  export HUB_RUN_FIXTURE="$fixture"
+                  export HUB_RUN_WITNESS="$GITHUB_WORKSPACE/scripts/ci/linux-managed-appimage-diagnostic.py"
+                  /usr/bin/xvfb-run -a -e /dev/stderr -s '-screen 0 1280x900x24 -nolisten tcp' \
+                    /bin/bash -c '
+                      set -euo pipefail
+                      sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child \
+                        /bin/bash -c "$3" _ \
+                        /usr/bin/setpriv --reuid="$1" --regid="$2" --init-groups --no-new-privs \
+                        /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" \
+                        GITHUB_RUN_ID="$GITHUB_RUN_ID" GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" \
+                        /usr/bin/python3 -I -B "$HUB_RUN_WITNESS" \
+                        --artifact-dir "$HUB_RUN_CANDIDATE" --source-sha "$CANDIDATE_SOURCE" --work-dir "$HUB_RUN_FIXTURE" \
+                        --predecessor-artifact-dir "$HUB_RUN_PREDECESSOR" --predecessor-source-sha "$CANDIDATE_SOURCE" --predecessor-version 0.5.99 \
+                        --saved-profile-fixture "$HUB_VALID_PROFILE_FIXTURE" \
+                        --interrupt-uninstall --require-private-pid-namespace
+                    ' _ "$uid" "$gid" '/usr/sbin/ip link set lo up && exec "$@"'
+            - name: Replay the folder cases and rehash both staged archives
+              run: |
+                  set -euo pipefail
+                  GITHUB_SHA="$CANDIDATE_SOURCE" "$HUB_PRIVATE_NODE" scripts/ci/collect-linux-folder-batch.mjs --include-recovery
+                  GITHUB_SHA="$CANDIDATE_SOURCE" "$HUB_PRIVATE_NODE" "$GITHUB_WORKSPACE/scripts/ci/read-same-run-linux-observations.mjs"
+                  cd release
+                  printf '%s  %s\n' "$APPIMAGE_SHA256" Diagnostic-Hub-linux-x64.AppImage \
+                      "$FOLDER_SHA256" Diagnostic-Hub-linux-x64.tar.gz "$INFO_SHA256" linux-build-info.json \
+                      | sha256sum --check --strict
+            - name: Retain staged-linux-folder-observations-${{ github.run_attempt }}
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-linux-folder-observations-${{ github.run_attempt }}
+                  path: candidate/validation/linux-folder-witness-*
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Retain staged-linux-managed-observations-${{ github.run_attempt }}
+              if: ${{ !cancelled() && env.HUB_MANAGED_FIXTURE != '' }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: staged-linux-managed-observations-${{ github.run_attempt }}
+                  path: ${{ env.HUB_MANAGED_FIXTURE }}/evidence/
+                  if-no-files-found: error
+                  retention-days: 30
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    native-workload:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 55
+        name: "Staged ${{ matrix.lane }} \xB7 ${{ matrix.mode }} GC"
+        strategy:
+            fail-fast: false
+            matrix:
+                lane:
+                    - linux-appimage
+                    - linux-folder
+                    - windows-portable
+                mode:
+                    - normal
+                    - forced
+                include:
+                    - lane: linux-appimage
+                      runner: ubuntu-22.04
+                      archive: Diagnostic-Hub-linux-x64.AppImage
+                      artifact: linux
+                      hash-key: appimage_sha256
+                    - lane: linux-folder
+                      runner: ubuntu-22.04
+                      archive: Diagnostic-Hub-linux-x64.tar.gz
+                      artifact: linux
+                      hash-key: folder_sha256
+                    - lane: windows-portable
+                      runner: windows-latest
+                      archive: Diagnostic-Hub.exe
+                      artifact: windows
+                      hash-key: portable_sha256
+        env:
+            ARCHIVE: ${{ matrix.archive }}
+            GC_MODE: ${{ matrix.mode }}
+            HUB_SELECTED_ARCHIVE_SHA256:
+                ${{ needs.linux.outputs[matrix.hash-key] || needs.windows.outputs[matrix.hash-key]
+                }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Verify the frozen artifact source and install the observer dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git rev-parse 'HEAD^^{tree}')" = "$TREE"
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: staged-${{ matrix.artifact }}-${{ github.run_attempt }}
+                  path: shipping-input
+            - name: Check the exact same-run input
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  cd shipping-input
+                  printf '%s  %s\n' "$HUB_SELECTED_ARCHIVE_SHA256" "$ARCHIVE" | sha256sum --check --strict
+                  sha256sum --check --strict "$ARCHIVE.sha256"
+            - name: Verify repeated native operations before collecting both timing phases
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  asset="$PWD/shipping-input/$ARCHIVE"
+                  executable="$asset"
+                  case "$RUNNER_OS/$ARCHIVE" in
+                      Linux/*.tar.gz)
+                          mkdir -m 700 "$PWD/shipping-input/folder"
+                          tar --no-same-owner --no-same-permissions -xzf "$asset" -C "$PWD/shipping-input/folder"
+                          executable="$PWD/shipping-input/folder/Diagnostic-Hub-linux-x64/AppRun"
+                          ;;
+                      Linux/*.AppImage)
+                          chmod 0700 "$executable"
+                          ;;
+                      macOS/*.zip)
+                          mkdir -m 700 "$PWD/shipping-input/bundle"
+                          /usr/bin/ditto -x -k "$asset" "$PWD/shipping-input/bundle"
+                          executable="$PWD/shipping-input/bundle/Diagnostic Hub.app/Contents/MacOS/Diagnostic Hub"
+                          ;;
+                      Windows/*.exe)
+                          physical=$(node -e 'const f=require("node:fs"),p=require("node:path");console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,"hub-native-"))))')
+                          export TEMP="$physical" TMP="$physical" TMPDIR="$physical"
+                          asset=$(cygpath -w "$asset")
+                          executable="$asset"
+                          ;;
+                      *) exit 2 ;;
+                  esac
+                  mkdir native-automation-evidence
+                  run_native() {
+                      if [ "$RUNNER_OS" = Linux ]; then
+                          xvfb-run -a node "$@"
+                      else
+                          node "$@"
+                      fi
+                  }
+                  run_native --import tsx tests/staged-native-soak.mts \
+                      "$asset" "$executable" "$HUB_SELECTED_ARCHIVE_SHA256" "$GC_MODE" "native-automation-evidence/preflight.json" --preflight
+                  run_native --import tsx tests/staged-native-soak.mts \
+                      "$asset" "$executable" "$HUB_SELECTED_ARCHIVE_SHA256" "$GC_MODE" "native-automation-evidence/soak.json"
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import fs from 'node:fs/promises';
+                  import { createHash } from 'node:crypto';
+                  import { validateSoakMeasurementWindow } from './scripts/lib/product-soak-contract.mjs';
+                  const report = JSON.parse(await fs.readFile('native-automation-evidence/soak.json', 'utf8'));
+                  assert.equal(report.archive.sha256, process.env.HUB_SELECTED_ARCHIVE_SHA256);
+                  assert.equal(report.gcMode, process.env.GC_MODE);
+                  assert.equal(report.normalExit, true);
+                  assert.equal(report.observedProcessesRetired, true);
+                  assert.equal(report.releaseAcceptance, false);
+                  validateSoakMeasurementWindow(report.measurement.window);
+                  const timeline = await fs.readFile('native-automation-evidence/soak.json.cycles.jsonl');
+                  assert.equal(report.timelineSHA256, createHash('sha256').update(timeline).digest('hex'));
+                  JS
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name:
+                      staged-native-workload-${{ matrix.lane }}-${{ matrix.mode }}-${{
+                      github.run_attempt }}
+                  path: native-automation-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
+        needs:
+            - linux
+            - windows
+    browser-workload:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 50
+        strategy:
+            fail-fast: false
+            matrix:
+                engine:
+                    - chromium
+                    - firefox
+                    - webkit
+                mode:
+                    - normal
+                    - forced
+        env:
+            ENGINE: ${{ matrix.engine }}
+            GC_MODE: ${{ matrix.mode }}
+            WEB_EXPECTED: ${{ needs.web.outputs.web_sha256 }}
+            GATEWAY_EXPECTED: ${{ needs.web.outputs.gateway_sha256 }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Bind the observer to the frozen source and install its dependencies
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^^{tree})" = "$TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  npx --no-install playwright install --with-deps "$ENGINE"
+                  node scripts/build-portable-web.mjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: staged-web-gateway-${{ github.run_attempt }}
+                  path: release
+            - name: Check the same-run Web and Gateway archive digests
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  mkdir -m 700 "$evidence"
+                  cd release
+                  printf '%s  %s\n' "$WEB_EXPECTED" Diagnostic-Hub-Web-0.6.0.zip     "$GATEWAY_EXPECTED" Diagnostic-Hub-Gateway-0.6.0.tar.gz | sha256sum --check --strict
+                  sha256sum --check --strict *.sha256
+                  cp -- *.sha256 "$evidence/"
+            - name: Install the shipping Node entry in private storage
+              run: |
+                  set -euo pipefail
+                  gateway="$PWD/release/Diagnostic-Hub-Gateway-0.6.0.tar.gz"
+                  install_root=$(mktemp -d "$RUNNER_TEMP/shipping-gateway.XXXXXXXX")
+                  cert=$(mktemp -d "$RUNNER_TEMP/gateway-test-tls.XXXXXXXX")
+                  tar -xzf "$gateway" -C "$install_root"
+                  (cd "$install_root" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund \
+                      && node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs")
+                  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+                      -addext subjectAltName=IP:127.0.0.1 -keyout "$cert/key.pem" -out "$cert/cert.pem" 2>/dev/null
+                  {
+                      printf 'HUB_STOCK_GATEWAY_ROOT=%s\n' "$install_root"
+                      printf 'HUB_STOCK_GATEWAY_CERT_ROOT=%s\n' "$cert"
+                      printf 'HUB_STOCK_GATEWAY_ARCHIVE=%s\n' "$gateway"
+                      printf 'HUB_STOCK_GATEWAY_SHA256=%s\n' "$(cut -d ' ' -f 1 "$gateway.sha256")"
+                  } >> "$GITHUB_ENV"
+            - name: Capture real user cycles against the unchanged staged pair in one browser
+              timeout-minutes: 41
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/web-gateway-evidence"
+                  web="$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"
+                  web_sha=$(cut -d ' ' -f 1 "$web.sha256")
+                  test "$web_sha" = "$WEB_EXPECTED"
+                  test "$HUB_STOCK_GATEWAY_SHA256" = "$GATEWAY_EXPECTED"
+                  node --import tsx tests/staged-web-soak.mts "$web" "$web_sha" "$ENGINE" "$GC_MODE" "$evidence/soak.json"
+                  jq -e --arg sha "$web_sha" --arg mode "$GC_MODE" '
+                      .archive.sha256 == $sha and .mode == $mode
+                      and .measurement.window.warmupEndMs - .measurement.window.warmupStartMs >= 300000
+                      and .measurement.window.measuredEndMs - .measurement.window.measuredStartMs >= 1800000
+                      and .measurement.window.completedCycles >= 100
+                      and .observedBrowserProcessesRetired and .gatewayClosure.normalGatewayExit
+                      and .releaseAcceptance == false
+                  ' "$evidence/soak.json"
+                  printf '%s  %s\n' "$(jq -r .timelineSHA256 "$evidence/soak.json")" "$evidence/soak.json.cycles.jsonl" | sha256sum -c -
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name:
+                      staged-browser-workload-${{ matrix.engine }}-${{ matrix.mode }}-${{
+                      github.run_attempt }}
+                  path: ${{ runner.temp }}/web-gateway-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
+        needs: web
+    gateway-workload:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.before ==
+            '0000000000000000000000000000000000000000' && github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 48
+        strategy:
+            fail-fast: false
+            matrix:
+                mode:
+                    - normal
+                    - forced
+        env:
+            SOURCE: b497040e2cf4097ff86d4e11357ede166603c034
+            ARCHIVE: Diagnostic-Hub-Gateway-0.6.0.tar.gz
+            ARCHIVE_SHA256: ${{ needs.web.outputs.gateway_sha256 }}
+            GC_MODE: ${{ matrix.mode }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Verify the observer parent matches the immutable candidate
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$SOURCE"
+                  test "$(git rev-parse 'HEAD^^{tree}')" = "$TREE"
+                  test -z "$(git status --porcelain)"
+                  npm ci --ignore-scripts --no-audit --no-fund
+            - uses: actions/download-artifact@v4
+              with:
+                  name: staged-web-gateway-${{ github.run_attempt }}
+                  path: shipping-input
+            - name: Check the same-run Gateway archive digest
+              run: |
+                  set -euo pipefail
+                  cd shipping-input
+                  printf '%s  %s\n' "$ARCHIVE_SHA256" "$ARCHIVE" | sha256sum --check --strict
+                  sha256sum --check --strict "$ARCHIVE.sha256"
+            - name: Install the packaged entry and verify its production dependencies
+              run: |
+                  set -euo pipefail
+                  install_root=$(mktemp -d "$RUNNER_TEMP/staged-gateway.XXXXXXXX")
+                  tar --no-same-owner --no-same-permissions -xzf "shipping-input/$ARCHIVE" -C "$install_root"
+                  (
+                      cd "$install_root"
+                      npm ci --omit=optional --ignore-scripts --no-audit --no-fund
+                      node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs"
+                  )
+                  printf 'INSTALL_ROOT=%s\n' "$install_root" >> "$GITHUB_ENV"
+                  mkdir -m 700 "$RUNNER_TEMP/gateway-soak-evidence"
+            - name:
+                  Collect five warm-up minutes and thirty measured minutes of Gateway SSH lifecycles
+              timeout-minutes: 41
+              run: |
+                  set -euo pipefail
+                  evidence="$RUNNER_TEMP/gateway-soak-evidence"
+                  node --import tsx scripts/observe-gateway-shipping-memory.mts \
+                      "$PWD/shipping-input/$ARCHIVE" "$ARCHIVE_SHA256" "$INSTALL_ROOT" "$SOURCE" \
+                      "$GC_MODE" "$evidence/gateway.json" --soak
+                  jq -e --arg sha "$ARCHIVE_SHA256" --arg mode "$GC_MODE" '
+                      .archive.sha256 == $sha and .runtime.gcMode == $mode and .normalDirectProcessExit == true
+                      and .window.warmupEndMs - .window.warmupStartMs >= 300000
+                      and .window.measuredEndMs - .window.measuredStartMs >= 1800000
+                      and .window.completedCycles >= 100 and .releaseAcceptance == false
+                  ' "$evidence/gateway.json"
+                  printf '%s  %s\n' "$(jq -r .timelineSHA256 "$evidence/gateway.json")" "$evidence/gateway.json.cycles.jsonl" | sha256sum -c -
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: staged-gateway-workload-${{ matrix.mode }}-${{ github.run_attempt }}
+                  path: ${{ runner.temp }}/gateway-soak-evidence/
+                  if-no-files-found: warn
+                  retention-days: 30
+        needs: web
