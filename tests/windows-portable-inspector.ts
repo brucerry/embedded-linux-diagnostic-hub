@@ -211,6 +211,13 @@ const identityExpression =
 export const normalQuitExpression =
     '(() => { const { app } = require("electron"); setTimeout(() => app.quit(), 50); return true; })()';
 
+// The Node inspector can accept commands while Electron is still initializing
+// its module loader. Calling require at that point can throw inside Node itself.
+// Both portable versions use a CommonJS main entry. Wait for it to finish first.
+export const portableReadinessExpression =
+    'typeof process === "object" && process?.mainModule?.loaded === true && ' +
+    'typeof require === "function" && require("electron")?.app?.isReady() === true';
+
 export async function portableIdentity(
     url: string,
     version: string,
@@ -220,16 +227,9 @@ export async function portableIdentity(
     // Before Electron applies package.json, getVersion can expose the four-part PE resource.
     // Wait for initialization, then require the exact selected application version.
     await expect
-        .poll(
-            () =>
-                portableInspectorEvaluate<boolean>(
-                    url,
-                    'typeof require === "function" && require("electron")?.app?.isReady() === true',
-                ),
-            {
-                timeout: 10000,
-            },
-        )
+        .poll(() => portableInspectorEvaluate<boolean>(url, portableReadinessExpression), {
+            timeout: 10000,
+        })
         .toBe(true);
     const facts = await portableInspectorEvaluate<PortableIdentity>(url, identityExpression);
     assert.equal(facts.ready, true);
