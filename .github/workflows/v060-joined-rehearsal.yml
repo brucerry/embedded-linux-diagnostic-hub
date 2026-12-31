@@ -1,0 +1,390 @@
+name: Rehearse the Web and Gateway builds and the same-run Windows and Linux installer reports
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-joined-*
+permissions:
+    contents: read
+    actions: read
+env:
+    HUB_CANDIDATE: ${{ github.sha }}
+jobs:
+    build:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  cache: npm
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - name: Produce the stock Web ZIP from the full committed tree
+              run: node scripts/ci/ship-web.mjs build
+            - run: npx playwright install --with-deps chromium firefox webkit
+            - name: Select the stock Web ZIP from the current hosted job
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: node scripts/ci/ship-web.mjs select
+            - name: Require final ZIP startup and wait-only namespace retirement
+              run: bash scripts/ci/ship-web-startup.sh
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: shipping-web-build
+                  path: |
+                      validation/stock-web/*.json
+                      validation/stock-web/*.zip
+                      validation/stock-web/*.sha256
+                  if-no-files-found: error
+            - run: npm run verify
+            - run: npm run test:e2e
+            - run: npm run test:portability
+              env:
+                  HUB_OWNED_WEB_BUILD: '1'
+            - name: Repeat the shipped ZIP functional checks with forced browser GC
+              run: npx --no-install playwright test --config playwright.portability.config.ts
+              env:
+                  HUB_WEB_GC_MODE: forced
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: web-portability-evidence
+                  path: |
+                      test-results/web-portability.json
+                      test-results/web-portability-forced.json
+                  if-no-files-found: error
+            - run: npm run build:web
+            - run: npm run package:launchers
+            - run: npm run package:gateway
+            - run: npm run checksums
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-lab-gateway
+                  path: |
+                      release/*.tar.gz
+                      release/*.tar.gz.sha256
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: |
+                      release/*.zip
+                      release/*.zip.sha256
+                      release/download-run.*
+                      release/download-run-macos.sh
+                      release/download-run-macos.sh.sha256
+                  if-no-files-found: error
+            - uses: actions/upload-pages-artifact@v4
+              with:
+                  path: dist-web
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+    stage-windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - name: Build the shipping Setup from the verified Windows payload
+              shell: pwsh
+              run: |
+                  $env:GITHUB_SHA = $env:CANDIDATE
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run checksums
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            - name: Record signing status
+              shell: pwsh
+              run: |
+                  $signature = (Get-AuthenticodeSignature release/Diagnostic-Hub.exe).Status.ToString()
+                  if ($signature -notin @('Valid', 'NotSigned')) { throw "Unexpected signature status: $signature" }
+                  if ($env:SIGNING_CONFIGURED -eq 'true' -and $signature -ne 'Valid') { throw 'Signing was configured but the executable is unsigned.' }
+                  $manifest = @{ version = (Get-Content package.json | ConvertFrom-Json).version; commit = $env:GITHUB_SHA; signature = $signature }
+                  $manifest | ConvertTo-Json | Set-Content release/build-info.json -Encoding utf8
+              env:
+                  SIGNING_CONFIGURED: 'false'
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: |
+                      release/Diagnostic-Hub.exe
+                      release/Diagnostic-Hub.exe.sha256
+                      release/build-info.json
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.sha256
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe.info.json
+                  if-no-files-found: error
+        env:
+            CANDIDATE: ${{ github.sha }}
+    native-windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        needs: stage-windows
+        uses: ./.github/workflows/qualify-windows-installer.yml
+    replay-windows:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 20
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                lane:
+                    - win32-x64
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-busy
+                  path: raw-installer/busy
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-repair
+                  path: raw-installer/repair
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-recovery
+                  path: raw-installer/recovery
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-remove
+                  path: raw-installer/remove
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-update
+                  path: raw-installer/update
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-appimage
+                  path: raw-installer/appimage
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-folder
+                  path: raw-installer/folder
+            - name: Reconstruct and replay each native case from its original observations
+              shell: bash
+              run:
+                  node scripts/ci/assemble-installer.mjs prepare "$LANE" raw-installer
+                  review-installer
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: diagnostic-installer-review-${{ matrix.lane }}
+                  path: review-installer
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Confirm byte-identical replay without issuing any approval
+              shell: bash
+              run: node scripts/ci/assemble-installer.mjs check "$LANE" review-installer
+        needs:
+            - build
+            - native-windows
+    stage-linux:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: |
+                  test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Prepare the private SDK for the native Linux build
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build the exact Linux distribution archives
+              run: |
+                  set -euo pipefail
+                  PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
+                  npm run verify:linux
+                  node scripts/record-linux-build.mjs
+                  npm run checksums
+            - name: Stage AppImage, folder, checksums and build metadata
+              if: ${{ !cancelled() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: |-
+                      release/Diagnostic-Hub-linux-x64.AppImage
+                      release/Diagnostic-Hub-linux-x64.AppImage.sha256
+                      release/Diagnostic-Hub-linux-x64.tar.gz
+                      release/Diagnostic-Hub-linux-x64.tar.gz.sha256
+                      release/linux-build-info.json
+                  if-no-files-found: error
+                  retention-days: 30
+    native-linux:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        needs: stage-linux
+        uses: ./.github/workflows/qualify-linux-installer.yml
+    replay-linux:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 20
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                lane:
+                    - linux-x64
+        env:
+            LANE: ${{ matrix.lane }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - run: npm ci --ignore-scripts --no-audit --no-fund
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-web-portable
+                  path: release
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: release
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-busy
+                  path: raw-installer/busy
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-repair
+                  path: raw-installer/repair
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-recovery
+                  path: raw-installer/recovery
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-remove
+                  path: raw-installer/remove
+            - if: matrix.lane == 'win32-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-windows-update
+                  path: raw-installer/update
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-appimage
+                  path: raw-installer/appimage
+            - if: matrix.lane == 'linux-x64'
+              uses: actions/download-artifact@v4
+              with:
+                  name: installer-linux-folder
+                  path: raw-installer/folder
+            - name: Reconstruct and replay each native case from its original observations
+              shell: bash
+              run:
+                  node scripts/ci/assemble-installer.mjs prepare "$LANE" raw-installer
+                  review-installer
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: diagnostic-installer-review-${{ matrix.lane }}
+                  path: review-installer
+                  if-no-files-found: error
+                  retention-days: 30
+            - name: Confirm byte-identical replay without issuing any approval
+              shell: bash
+              run: node scripts/ci/assemble-installer.mjs check "$LANE" review-installer
+        needs:
+            - build
+            - native-linux
