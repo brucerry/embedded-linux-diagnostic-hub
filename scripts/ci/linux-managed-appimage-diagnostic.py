@@ -846,8 +846,12 @@ def run(args, receipt):
         run_setup(upgrade, successor, 'update', 'update', update)
         check_replacement(upgrade, predecessor, successor, predecessor_repair['active'], update, predecessor_repair)
         update['preservation'] = check_sentinels(preservation)
-        update['successorLaunch'] = {}
-        launch_and_close(upgrade, successor, update['active'], update['successorLaunch'], require_fresh=False)
+        launch = update['successorLaunch'] = {}
+        if args.require_private_pid_namespace:
+            launch['privateNamespaceBeforeLaunch'] = observe_empty_process_namespace()
+        launch_and_close(upgrade, successor, update['active'], launch, require_fresh=False)
+        if args.require_private_pid_namespace:
+            launch['privateNamespaceImmediatelyAfterClose'] = observe_empty_process_namespace()
         update['preservationAfterLaunch'] = check_sentinels(preservation)
         remove_replacement(upgrade, predecessor, successor, update, preservation, 'uninstall-after-update')
     else:
