@@ -77,14 +77,29 @@ assert.ok(nativeCases.every(({ status }) => status === 'verified'));
 
 const offlineId = 'macos-bundle:offline-launch';
 const offlineFile = 'cases/macos-bundle/offline-launch.json';
-const offline = await json(offlineFile);
+const offlineBytes = await read(offlineFile);
+const offline = JSON.parse(offlineBytes);
+const lifecycleEvidence = {
+    path: offlineFile,
+    bytes: offlineBytes.length,
+    sha256: digest(offlineBytes),
+};
+assert.ok(offlineBytes.equals(Buffer.from(JSON.stringify(offline) + '\n')));
+assert.deepEqual(
+    hosted.retained.filter((row) => row.path === offlineFile),
+    [lifecycleEvidence],
+);
 const processBytes = await read(MAC_OFFLINE_PROCESS_OBSERVATION);
 const processRef = {
     path: MAC_OFFLINE_PROCESS_OBSERVATION,
     bytes: processBytes.length,
     sha256: digest(processBytes),
 };
-const offlineCase = { id: offlineId, evidence: [...hosted.retained, processRef] };
+const offlineCase = {
+    id: offlineId,
+    lifecycleEvidence,
+    evidence: [...hosted.retained, processRef],
+};
 inspectInstallerCaseObservation(offline, offlineCase, expected);
 await readMacOfflineRecords(offline.observation, read);
 const processReadback = await readMacOfflineProcessObservation(
