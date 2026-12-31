@@ -191,14 +191,6 @@ async function child(owner: ProductRunOwner) {
                     host: production.identity,
                     images,
                 };
-                const context = assessmentContext(binding);
-                validateDeclaredMemoryScope(context.scope);
-                assessmentIdentity = digest(context);
-                if (policyBytes) {
-                    const policy = JSON.parse(policyBytes.toString('utf8'));
-                    validateMemoryPolicy(policy, assessmentIdentity, context.scope.roles);
-                    assessment = new MemoryAssessment(policy);
-                }
                 await emit('shipping-start', {
                     schemaVersion: 1,
                     job,
@@ -207,6 +199,14 @@ async function child(owner: ProductRunOwner) {
                     binding,
                     start,
                 });
+                const context = assessmentContext(binding);
+                validateDeclaredMemoryScope(context.scope);
+                assessmentIdentity = digest(context);
+                if (policyBytes) {
+                    const policy = JSON.parse(policyBytes.toString('utf8'));
+                    validateMemoryPolicy(policy, assessmentIdentity, context.scope.roles);
+                    assessment = new MemoryAssessment(policy);
+                }
                 await emit('assessment-context', {
                     context,
                     assessmentIdentity,
