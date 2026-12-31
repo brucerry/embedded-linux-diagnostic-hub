@@ -1,16 +1,16 @@
 # Diagnostic only. Builds a private historical predecessor and never rebuilds the frozen successor.
-name: Windows v0.6.0 frozen 4b59749 Setup distinct-version confirmation diagnostic
+name: Windows v0.6.0 frozen f133128 Setup distinct-version confirmation diagnostic
 'on':
   push:
     branches:
-    - ci/v060-windows-4b59749-staged-update
+    - ci/v060-windows-distinct-update-f133128
 permissions:
   contents: read
   actions: read
 jobs:
   paired:
     if: ${{ github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private ==
-      false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-4b59749-staged-update' && github.run_attempt
+      false && github.event_name == 'push' && github.ref == 'refs/heads/ci/v060-windows-distinct-update-f133128' && github.run_attempt
       == 1 }}
     runs-on: windows-latest
     timeout-minutes: 48
@@ -19,19 +19,20 @@ jobs:
       HUB_FROZEN_TREE: 410e22151e36349f50e4e1a063a6c5ca3b49366a
       HUB_PRODUCT_SHA: a21a377c4cdb55789073eecb73e37acaf91819ad
       HUB_PRODUCT_TREE: 8df5846c0c83aac7a34eb196c7fa00eaccfcfdde
-      HUB_WINDOWS_SETUP_COMMIT: 4b59749e3c3e3dc504ebdf0271349509853bd640
-      HUB_WINDOWS_SETUP_TREE: c05f124007c5668bbc13ff59b92d1cb022c6c96e
-      HUB_WINDOWS_BUILD_RUN: '52779045916'
-      HUB_WINDOWS_ARTIFACT: '18255337893'
-      HUB_WINDOWS_ARTIFACT_SHA256: 441f0c85ae270c130461dc15cbc059f702f85645469d1aaed348ef364c06c4f3
-      HUB_WINDOWS_SETUP_SHA256: 464f10c245398641c13b0636c5d2e6885ca5b9b013779d5e58539631f6087046
-      HUB_WINDOWS_PAYLOAD_SHA256: 885540caa8f0f0f576a21c4658813d7c51ee0e332964946c98d11c0befd6422b
+      HUB_WINDOWS_SETUP_COMMIT: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+      HUB_WINDOWS_SETUP_TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+      HUB_WINDOWS_BUILD_RUN: '52902009440'
+      HUB_WINDOWS_BUILD_HEAD: ec796d1fd46a49e7a490cdeccd5ffbce9c99ee1e
+      HUB_WINDOWS_ARTIFACT: '18304876747'
+      HUB_WINDOWS_ARTIFACT_SHA256: 96eff33e3d98e71c76c62fdc34d9cd4b627b11c822571add815f292e39b74532
+      HUB_WINDOWS_SETUP_SHA256: d2db1efde77d668115807ab47e938b7a6addcc6e51457e16797fc098831976e9
+      HUB_WINDOWS_PAYLOAD_SHA256: 6e8d185b2e79f19b8fdd6a01d093d19653c18a4ef27ccf50e3bbaaa3246b160b
     steps:
     - name: Check the exact runner and source context before checkout
       shell: pwsh
       run: |
         $ErrorActionPreference = 'Stop'
-        if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-4b59749-staged-update' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
+        if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_RUN_ATTEMPT -ne '1' -or $env:GITHUB_REF -ne 'refs/heads/ci/v060-windows-distinct-update-f133128' -or $env:GITHUB_REPOSITORY -ne 'brucerry/embedded-linux-diagnostic-hub') { throw 'Unexpected Setup candidate context.' }
         if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Require the standard hosted Windows x64 runner.' }
         if ($env:GITHUB_SHA -cnotmatch '^[a-f0-9]{40}$') { throw 'Missing exact event source identity.' }
     - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
@@ -72,11 +73,11 @@ jobs:
         set -euo pipefail
         test "$GITHUB_WORKFLOW_SHA" = "$GITHUB_SHA"
         test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-        test "$(git rev-parse HEAD^)" = c38de02fe1ef8f5e85dae2f790438fff9888cc27
-        test "$(git rev-parse 'HEAD^1^{tree}')" = 8dab3fefeec5863b9b7996d96d8644b33e2e671c
+        test "$(git rev-parse HEAD^)" = 03fb2b5a31c6b340f86b2940afb07f230de50adc
+        test "$(git rev-parse 'HEAD^1^{tree}')" = e074b2fe11c30540e302b23ae2bc11e9372aaefe
         test "$(git -C ../candidate rev-parse HEAD)" = "$HUB_WINDOWS_SETUP_COMMIT"
         test "$(git -C ../candidate rev-parse 'HEAD^{tree}')" = "$HUB_WINDOWS_SETUP_TREE"
-        diff -u <(printf '%s\n' .github/workflows/v060-windows-update-confirm.yml tests/hosted-windows-owned-update/check-owned-update.ps1 tests/hosted-windows-owned-update/extract-staged-payload.mjs tests/hosted-windows-owned-update/measure-update-pair.mjs tests/hosted-windows-owned-update/measure-update-pair.test.mjs tests/hosted-windows-owned-update/run-owned-update.ps1 | sort) <(git diff --name-only HEAD^ HEAD | sort)
+        diff -u <(printf '%s\n' .github/workflows/v060-windows-update-confirm.yml tests/hosted-windows-owned-update/check-owned-update.ps1 tests/hosted-windows-owned-update/measure-update-pair.mjs tests/hosted-windows-owned-update/measure-update-pair.test.mjs tests/hosted-windows-owned-update/run-owned-update.ps1 | sort) <(git diff --name-only HEAD^ HEAD | sort)
         while IFS= read -r item; do
           test "$(git hash-object --no-filters -- "$item")" = "$(git rev-parse "HEAD:$item")"
         done < <(git diff --name-only HEAD^ HEAD)
@@ -261,7 +262,7 @@ jobs:
         if (!(Has-PinnedReader (Split-Path -Parent $reader))) { throw 'Pinned NSIS reader changed.' }
         "HUB_NSIS_READER=$reader" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       working-directory: fixture
-    - name: Download and bind the frozen 4b59749 CI Setup
+    - name: Download and bind the frozen f133128 CI Setup
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -274,22 +275,22 @@ jobs:
           echo 'The frozen GitHub Actions run or artifact metadata could not be read.' >&2
           exit 1
         fi
-        jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" '
-          (.id|tostring)==$run and .head_sha==$sha and .head_branch=="prep/v060-macos-atomic-recovery" and
-          .event=="workflow_dispatch" and .run_attempt==1 and .conclusion=="success" and
-          .path==".github/workflows/windows-portable.yml"' "$download/run.json" >/dev/null 2>&1
-        jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_SETUP_COMMIT" \
+        jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_BUILD_HEAD" '
+          (.id|tostring)==$run and .head_sha==$sha and .head_branch=="ci/v060-windows-shipped-functional-f133128-retake" and
+          .event=="push" and .run_attempt==1 and .conclusion=="success" and
+          .path==".github/workflows/v060-windows-shipped-functional-gc.yml"' "$download/run.json" >/dev/null 2>&1
+        jq -e --arg run "$HUB_WINDOWS_BUILD_RUN" --arg sha "$HUB_WINDOWS_BUILD_HEAD" \
           --arg id "$HUB_WINDOWS_ARTIFACT" --arg repo "$GITHUB_REPOSITORY_ID" \
           --arg digest "sha256:$HUB_WINDOWS_ARTIFACT_SHA256" '
           (.id|tostring)==$id and (.workflow_run.id|tostring)==$run and .workflow_run.head_sha==$sha and
           (.workflow_run.repository_id|tostring)==$repo and (.workflow_run.head_repository_id|tostring)==$repo and
-          .name=="Diagnostic-Hub-win-x64" and .digest==$digest and .size_in_bytes==340292114 and .expired==false' \
+          .name=="windows-shipped-functions" and .digest==$digest and .size_in_bytes==340286492 and .expired==false' \
           "$download/artifact.json" >/dev/null 2>&1
-        if ! gh api "$endpoint/artifacts/$HUB_WINDOWS_ARTIFACT/zip" > "$download/artifact.zip" 2>/dev/null; then
+        if ! timeout 180s gh api "$endpoint/artifacts/$HUB_WINDOWS_ARTIFACT/zip" 2>/dev/null | head -c 340286493 > "$download/artifact.zip"; then
           echo 'The frozen GitHub Actions artifact archive could not be downloaded.' >&2
           exit 1
         fi
-        test "$(stat -c %s "$download/artifact.zip")" = 340292114
+        test "$(stat -c %s "$download/artifact.zip")" = 340286492
         (cd "$download" && printf '%s  %s\n' "$HUB_WINDOWS_ARTIFACT_SHA256" artifact.zip | sha256sum --check --strict)
         python_exe="$(command -v python.exe)"
         "$python_exe" -I -B - "$(cygpath -w "$download/artifact.zip")" "$(cygpath -w "$PWD/release")" <<'PY'
@@ -298,25 +299,30 @@ jobs:
         import os
         import shutil
         import sys
-        from pathlib import Path
+        from pathlib import Path, PurePosixPath
         from zipfile import ZipFile
 
         archive_path, release = map(Path, sys.argv[1:])
         setup = 'Diagnostic-Hub-Windows-x64-Setup.exe'
         inputs = {setup, setup + '.sha256', setup + '.info.json'}
-        expected = inputs | {'Diagnostic-Hub.exe', 'Diagnostic-Hub.exe.sha256', 'build-info.json'}
         release.mkdir()
         with ZipFile(archive_path) as archive:
-            members = archive.infolist()
-            assert sorted(member.filename for member in members) == sorted(expected)
-            for member in members:
-                if member.filename not in inputs:
+            selected = {}
+            for member in archive.infolist():
+                name = PurePosixPath(member.filename)
+                if name.name not in inputs:
                     continue
-                limit = 256 * 1024 ** 2 if member.filename == setup else 16 * 1024
+                assert not name.is_absolute() and '..' not in name.parts
+                assert name.parent.name in {'', 'release'} and name.name not in selected
+                selected[name.name] = member
+            assert set(selected) == inputs
+            assert len({PurePosixPath(row.filename).parent for row in selected.values()}) == 1
+            for name, member in selected.items():
+                limit = 256 * 1024 ** 2 if name == setup else 16 * 1024
                 assert not member.is_dir() and 0 < member.file_size <= limit
-                with archive.open(member) as source, (release / member.filename).open('xb') as dest:
+                with archive.open(member) as source, (release / name).open('xb') as dest:
                     shutil.copyfileobj(source, dest, 65536)
-                assert (release / member.filename).stat().st_size == member.file_size
+                assert (release / name).stat().st_size == member.file_size
         with (release / setup).open('rb') as stream:
             assert hashlib.file_digest(stream, 'sha256').hexdigest() == os.environ['HUB_WINDOWS_SETUP_SHA256']
         assert (release / (setup + '.sha256')).read_bytes() == (os.environ['HUB_WINDOWS_SETUP_SHA256'] + '  ' + setup + '\n').encode('ascii')

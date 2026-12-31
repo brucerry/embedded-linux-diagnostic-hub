@@ -3,7 +3,7 @@ $ErrorActionPreference='Stop'
 if(-not $IsWindows -or -not [Environment]::UserInteractive -or $env:GITHUB_ACTIONS -cne 'true' -or
    $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_ARCH -cne 'X64' -or
    $env:GITHUB_REPOSITORY -cne 'brucerry/embedded-linux-diagnostic-hub' -or $env:GITHUB_EVENT_NAME -cne 'push' -or
-   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-4b59749-staged-update' -or
+   $env:GITHUB_REF -cne 'refs/heads/ci/v060-windows-distinct-update-f133128' -or
    $env:GITHUB_RUN_ATTEMPT -cne '1' -or $OutcomeMode -cne 'confirm'){
     throw 'Require the isolated hosted Windows native-update push.'
 }
