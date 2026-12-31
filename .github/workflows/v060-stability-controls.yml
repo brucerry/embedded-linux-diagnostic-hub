@@ -1,0 +1,182 @@
+name: Exercise strict Gateway socket retirement, WebKit and Intel Mac controls
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-stability-*
+env:
+    HUB_CANDIDATE: ${{ github.sha }}
+    HUB_PURPOSE: preflight
+    HUB_REHEARSE_CONTROLS: '1'
+    HUB_PAIR: '1'
+permissions:
+    contents: read
+    actions: read
+jobs:
+    stage-web:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Build the web ZIP and Gateway TAR from this commit
+              shell: bash
+              run: |-
+                  npm run package:web
+                  npm run package:gateway
+                  npm run checksums
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: Shipping-Web-Gateway
+                  path: |-
+                      release/Diagnostic-Hub-Web-*
+                      release/Diagnostic-Hub-Gateway-*
+                  if-no-files-found: error
+                  retention-days: 14
+    test-web:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        needs: stage-web
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 96 || 27 }}
+        strategy:
+            fail-fast: false
+            matrix:
+                scope:
+                    - webkit
+                    - gateway
+                gc:
+                    - forced
+                    - normal
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check the candidate and install pinned tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - uses: actions/download-artifact@v4
+              with:
+                  name: Shipping-Web-Gateway
+                  path: release
+            - name: Install the window manager and observation tools
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  sudo apt-get update
+                  sudo apt-get install -y --no-install-recommends fluxbox wmctrl xdotool xvfb xauth
+            - name: Install the observed browser and rebuild the exact ZIP member inventory
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  engine=$HUB_SCOPE
+                  if [ "$engine" = gateway ]; then engine=chromium; fi
+                  npx --no-install playwright install --with-deps "$engine"
+                  node scripts/build-portable-web.mjs
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Run the complete product workload on the exact stock payload
+              shell: bash
+              run: xvfb-run -a -s "-screen 0 1600x1080x24" bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: shipping-preflight-${{ matrix.scope }}-${{ matrix.gc }}
+                  path: validation/shipping
+                  if-no-files-found: error
+                  retention-days: 14
+        env:
+            HUB_SCOPE: ${{ matrix.scope }}
+            HUB_GC: ${{ matrix.gc }}
+    test-macos:
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+                      gc: forced
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes:
+            ${{ (startsWith(github.ref_name, 'ci/v060-integrated-duration-') ||
+            contains(github.ref_name, 'long-')) && 115 || 38 }}
+        env:
+            HUB_MAC_ARCH: ${{ matrix.arch }}
+            HUB_SCOPE: darwin-${{ matrix.arch }}
+            HUB_GC: ${{ matrix.gc }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+            - uses: ./.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  installer-observation-only: 'true'
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Exercise the staged helper and select its actual installed app
+              shell: bash
+              run: node tests/macos-installer-smoke.mjs
+            - name: Bind this observation to the hosted runner
+              shell: bash
+              run: node scripts/ci/bind-shipping.mjs
+              env:
+                  GH_TOKEN: ${{ github.token }}
+            - name: Run the complete product workload on the exact stock payload
+              shell: bash
+              run: bash scripts/ci/shipping-lab.sh
+            - name: Replay both observations from the worker and the independent waiting process
+              shell: bash
+              run: node scripts/ci/check-shipping.mjs
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: shipping-preflight-darwin-${{ matrix.arch }}-${{ matrix.gc }}
+                  path: validation/shipping
+                  if-no-files-found: error
+                  retention-days: 14
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
