@@ -1,0 +1,83 @@
+name: Check browser timing and both portability modes on the frozen release source
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-browser-d3c5a45
+permissions:
+    contents: read
+jobs:
+    browser:
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  ref: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+            - name: Check the exact frozen source
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "99442ff91e1052106948aff0f6ae7efc9fdb31fe"
+                  test -z "$(git status --porcelain)"
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  cache: npm
+            - run: npm ci --ignore-scripts
+              env:
+                  ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+            - run: npx playwright install --with-deps chromium firefox webkit
+            - name: Run the default two-worker browser tests with timer evidence
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  export PLAYWRIGHT_JSON_OUTPUT_FILE="$RUNNER_TEMP/tests.json"
+                  npm run test:e2e -- --reporter=list,json
+            - name: Report only test totals and maximum flow timing
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  node --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  import fs from 'node:fs';
+                  const report=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/tests.json','utf8'));
+                  const results=[];
+                  function visit(s){
+                    for(const t of s.specs??[])for(const x of t.tests)for(const r of x.results){
+                      for(const a of r.attachments??[]) if(a.name==='maximum-flow-heartbeat') {
+                        const {baselineMaximumTimerGapMs,maximumTimerGapMs,phaseAtMaximum,commands}=JSON.parse(Buffer.from(a.body,'base64'));
+                        results.push({baselineMaximumTimerGapMs,maximumTimerGapMs,phaseAtMaximum,commands});
+                      }
+                    }
+                    (s.suites??[]).forEach(visit);
+                  }
+                  visit(report);
+                  console.log(JSON.stringify({stats:report.stats,results}));
+                  assert.equal(results.length,1);
+                  assert.equal(report.stats.unexpected,0);
+                  assert.equal(report.stats.flaky,0);
+                  assert.ok(results.every(x=>x.commands>=40 && x.baselineMaximumTimerGapMs<500 && x.maximumTimerGapMs<500));
+                  JS
+              if: ${{ !cancelled() }}
+            - run: npm run test:portability
+              env:
+                  HUB_OWNED_WEB_BUILD: ${{ github.ref == 'refs/tags/v0.6.0' && '1' || '0' }}
+            - name: Repeat the shipped ZIP functional checks with forced browser GC
+              run: npx --no-install playwright test --config playwright.portability.config.ts
+              env:
+                  HUB_WEB_GC_MODE: forced
+            - name: Match both portability reports to the same ZIP and all three browsers
+              run: node scripts/ci/check-web-functional.mjs
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: web-portability-evidence
+                  path: |
+                      validation/web-portability/normal.json
+                      validation/web-portability/forced.json
+                  if-no-files-found: error
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-integrated-browser-d3c5a45' &&
+            github.run_attempt == 1
