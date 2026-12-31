@@ -1,3 +1,5 @@
+import { demoSnapshot } from './snapshots';
+import { probes } from '../../shared/diagnostics/probes';
 /** Private authenticated synthetic target. Receipts describe fixture events, never product coverage. */
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -103,6 +105,7 @@ export const createProductTarget = async ({
     });
     const parsed = utils.parseKey(key);
     assert.ok(!(parsed instanceof Error) && !Array.isArray(parsed));
+    const diagnostics = demoSnapshot('debian');
     const programs = new Map<string, ProductTargetProgram>();
     const events: ProductTargetEvent[] = [];
     const pendingOpen = new Set<{ client: Connection; accept(): Session; reject?(): void }>();
@@ -256,7 +259,17 @@ export const createProductTarget = async ({
                         else {
                             const program = programs.get(info.command);
                             if (!program) {
-                                channel.exit(127);
+                                const probe = probes.find((p) => info.command.endsWith(p.command));
+                                const result = diagnostics.results.find(
+                                    (row) => row.id === probe?.id,
+                                );
+                                if (result) {
+                                    await write(channel, Buffer.from(result.stdout));
+                                    if (result.stderr)
+                                        await write(channel, Buffer.from(result.stderr), true);
+                                    event('diagnostic', channel, { command: result.id });
+                                }
+                                channel.exit(result?.exitCode ?? 127);
                                 channel.end();
                                 return;
                             }
@@ -345,6 +358,9 @@ export const createProductTarget = async ({
     };
     assertAdmissible();
     const server = new Server({ hostKeys: [key] }, (client) => {
+        // Our loopback device sends short independent diagnostic replies. Do not let the
+        // synthetic device's TCP coalescing timer dominate the product exercise.
+        (client as typeof client & { setNoDelay(value: boolean): unknown }).setNoDelay(true);
         clients.add(client);
         event('client-connect');
         client.on('error', () => {});

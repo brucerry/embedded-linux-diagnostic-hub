@@ -111,6 +111,13 @@ export class DesktopConnectionAttempts {
         return done;
     }
 
+    /** A replaced renderer cannot reclaim its session. Retire the captured generation,
+     * including a pending handshake, through the same join used for explicit cancellation. */
+    async retireRenderer(): Promise<void> {
+        const attempt = this.current;
+        if (attempt) await this.cancel(attempt.id);
+    }
+
     async cancel(id: string): Promise<void> {
         connectionAttemptId(id);
         const attempt = this.current;

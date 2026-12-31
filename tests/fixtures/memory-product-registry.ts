@@ -85,7 +85,7 @@ export const productFaults = {
     },
 };
 
-export function trackProduct(kind: ProductKind, value: object) {
+export function trackProduct(kind: ProductKind, value: object, quotaError?: () => Error) {
     // Keep no product object alive merely to inspect it after unmount.
     for (let i = tracked.length - 1; i >= 0; i--)
         if (!tracked[i].value.deref()) tracked.splice(i, 1);
@@ -123,6 +123,7 @@ export function trackProduct(kind: ProductKind, value: object) {
                     current.entered = true;
                     if (current.action === 'quota') {
                         current.released = true;
+                        if (quotaError) throw quotaError();
                         throw new CaptureStorageError(
                             'quota',
                             'Private synthetic repository quota control.',

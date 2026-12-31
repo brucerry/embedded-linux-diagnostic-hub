@@ -208,7 +208,7 @@ const idle = (page: Page) =>
         { timeout: 120000 },
     );
 async function targetUntil(
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     predicate: (value: ProductTargetSnapshot) => boolean,
 ) {
     const deadline = Date.now() + 10000;
@@ -273,7 +273,7 @@ async function run(page: Page) {
 
 export async function connectProductNativeSsh(
     page: Page,
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     previousTrust?: NativeProductSshTrust,
 ) {
     const expected = assertNativeProductTarget(gateway.descriptor.options);
@@ -358,7 +358,7 @@ export async function connectProductNativeSsh(
 
 export async function exerciseProductNativeSsh(
     page: Page,
-    gateway: ProductGateway,
+    gateway: SshConnectionFixture,
     context: {
         ordinal: number;
         payloadBytes: number;
@@ -626,7 +626,7 @@ export async function exerciseProductNativeSsh(
         const proof = assertNativeProductSshLoss(row, stored);
         captureIds.push(row.id);
         const released = await mainUntil(context.snapshot, (value) =>
-            assertNativeProductSshReleased(value, false),
+            assertNativeProductSshReleased(value, true),
         );
         await receipt('native-client-loss', {
             ...proof,
@@ -635,8 +635,11 @@ export async function exerciseProductNativeSsh(
             releasedNativeMain: released,
         });
         await page.getByRole('button', { name: 'Overview', exact: true }).click();
-        await page.locator('.connection-button[data-connection="connected"]').click();
-        await mainUntil(context.snapshot, (value) => assertNativeProductSshReleased(value, true));
+        await expect(page.locator('.connection-button')).toHaveAttribute(
+            'data-connection',
+            'disconnected',
+        );
+        assert.equal(await connection(page), '');
         await targetUntil(gateway, (value) =>
             Object.values(value.owners).every((count) => count === 0),
         );
@@ -680,3 +683,7 @@ export async function exerciseProductNativeSsh(
         },
     };
 }
+
+type SshConnectionFixture = Pick<ProductGateway, 'control'> & {
+    descriptor: Pick<ProductGateway['descriptor'], 'options'>;
+};

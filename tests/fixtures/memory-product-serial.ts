@@ -10,8 +10,9 @@ type Mode = {
     stall?: boolean;
     holdPrompt?: boolean;
     tail?: string;
+    lines?: boolean;
 };
-export function installProductSerial() {
+export function installProductSerial(outputBytes: Uint8ArrayConstructor = Uint8Array) {
     let mode: Mode = { bytes: 32, chunkBytes: 16384, delayMs: 0, prompt: 'qualification# ' };
     let generation = 0,
         opens = 0,
@@ -19,6 +20,9 @@ export function installProductSerial() {
         sent = 0,
         writes = 0,
         produced = 0,
+        pulls = 0,
+        chunks = 0,
+        delayedChunks = 0,
         pumping = false,
         demand = false;
     let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -55,6 +59,12 @@ export function installProductSerial() {
             if (remaining) {
                 const offset = mode.bytes - remaining;
                 bytes = new Uint8Array(Math.min(remaining, mode.chunkBytes)).fill(120);
+                if (mode.lines) {
+                    for (let i = 126 - (offset % 128); i < bytes.length; i += 128) {
+                        if (i >= 0) bytes[i] = 13;
+                        if (i + 1 < bytes.length) bytes[i + 1] = 10;
+                    }
+                }
                 if (mode.tail) {
                     const tail = new TextEncoder().encode(mode.tail),
                         start = mode.bytes - tail.length;
@@ -66,9 +76,12 @@ export function installProductSerial() {
                 bytes = new TextEncoder().encode('\r\n' + mode.prompt);
                 promptPending = false;
             }
+            if (!demand) throw Error('Fixture emitted without consumer demand.');
+            chunks++;
+            if (mode.delayMs > 0) delayedChunks++;
             demand = false;
             produced += bytes.length;
-            controller!.enqueue(bytes);
+            controller!.enqueue(outputBytes === Uint8Array ? bytes : new outputBytes(bytes));
         })().finally(() => {
             pumping = false;
             pumpTask = undefined;
@@ -97,6 +110,7 @@ export function installProductSerial() {
                         controller = value;
                     },
                     pull() {
+                        pulls++;
                         demand = true;
                         pump();
                     },
@@ -253,6 +267,9 @@ export function installProductSerial() {
                 stalled: mode.stall === true,
                 promptHeld: mode.holdPrompt === true && remaining === 0 && promptPending,
                 produced,
+                pulls,
+                chunks,
+                delayedChunks,
                 readerActive,
                 writerActive,
                 pumping,

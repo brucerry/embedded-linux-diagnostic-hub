@@ -22,15 +22,27 @@ export async function connectProductSerial(page: Page) {
     await flowOf(page).getByLabel('Serial completion prompt').fill('qualification# ');
     await flowOf(page).getByLabel('Serial automation line ending').selectOption('LF');
 }
-export async function setProductCommand(page: Page, command: string) {
+export async function setProductCommand(page: Page, command: string, resetDraft = false) {
     await setup(page, 'Commands');
+    if (resetDraft) {
+        const remove = flowOf(page).getByRole('button', { name: 'Remove', exact: true });
+        while ((await remove.count()) > 1) await remove.last().click();
+        await flowOf(page).getByLabel('Enabled', { exact: true }).check();
+    }
     await flowOf(page).getByLabel('Command 1 script').fill(command);
+    if (resetDraft) {
+        await setup(page, 'Timing');
+        await flowOf(page).getByLabel('Command timeout', { exact: true }).fill('240');
+        await flowOf(page).getByLabel('Run mode', { exact: true }).selectOption('immediate');
+        await flowOf(page).getByLabel('Command 1 delay', { exact: true }).fill('0');
+        await flowOf(page).getByLabel('Repeat completed flow', { exact: true }).uncheck();
+    }
     await setup(page, 'Review');
 }
 export async function runProductOnce(page: Page) {
     await flowOf(page).getByRole('button', { name: 'Run once', exact: true }).click();
     await expect(flowOf(page).locator('.automation-state')).toContainText('Flow finished', {
-        timeout: 120000,
+        timeout: 255000,
     });
     await page.waitForFunction(
         () => {
@@ -125,6 +137,7 @@ export async function exerciseProductSerial(
         ordinal: number;
         payloadBytes: number;
         viewer: boolean;
+        resetDraft?: boolean;
         faults?: boolean;
         nativeDownload?: ProductViewerDownload;
     },
@@ -145,12 +158,13 @@ export async function exerciseProductSerial(
     );
     await connectProductSerial(page);
     const command = 'product-qualification-' + context.ordinal;
-    await setProductCommand(page, command);
+    await setProductCommand(page, command, context.resetDraft);
     await runProductOnce(page);
     let rows = await page.evaluate(() => window.memoryProduct.catalog());
     const first = rows.find((r) => r.command === command);
     assert.ok(first);
     const read = await page.evaluate((id) => window.memoryProduct.readSummary(id), first.id);
+    const delivered = await page.evaluate(() => window.memoryProduct.serial.snapshot());
     const expected = context.payloadBytes + new TextEncoder().encode('\r\nqualification# ').length;
     assert.equal(read.bytes, expected);
     assert.equal(first.committedBytes, expected);
@@ -245,6 +259,14 @@ export async function exerciseProductSerial(
         assert.equal(count, 0, `Product ${kind} remains: ${JSON.stringify(ownership)}`);
     return {
         coverage,
+        firstRead: {
+            id: first.id,
+            bytes: read.bytes,
+            frames: read.frames,
+            verified: read.crcAndBoundariesVerified,
+            completion: read.outcome?.completion,
+            delivered,
+        },
         capturedBytes,
         exportedBytes,
         catalog: await page.evaluate(() => window.memoryProduct.catalog()),

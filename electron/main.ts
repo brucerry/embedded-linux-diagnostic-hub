@@ -546,14 +546,23 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             if (quit.phase === 'idle') ssh.clearAutomationStream();
         });
         powerMonitor.on('resume', () => activity!.resume());
+        const retireRendererConnection = () => {
+            keyPath = null;
+            hostVerification.clear();
+            void connectionAttempts.retireRenderer().catch(() => {
+                // Failed retirement stays owned, blocking another connect and surfacing at quit.
+                console.error('Previous renderer SSH cleanup was not confirmed.');
+            });
+        };
         window.webContents.on('render-process-gone', () => {
             resetCaptureRenderer();
             activity!.clear();
-            if (quit.phase === 'idle') ssh.clear();
+            if (quit.phase === 'idle') retireRendererConnection();
         });
-        window.webContents.on('did-start-navigation', (_event, _url, _inPlace, isMainFrame) => {
+        window.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
             if (isMainFrame && quit.phase === 'idle') {
                 ssh.clearAutomationStream();
+                if (!inPlace) retireRendererConnection();
                 activity!.clear();
                 resetCaptureRenderer();
             }
@@ -574,10 +583,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         });
         window.on('restore', () => window.webContents.send('hub:window-restored'));
         window.on('closed', () => {
-            if (quit.phase === 'idle') {
-                hostVerification.clear();
-                ssh.clear();
-            }
+            if (quit.phase === 'idle') retireRendererConnection();
         });
         registerHandler('hub:confirm-host-key', (id, accepted) =>
             hostVerification.confirm(id, accepted),

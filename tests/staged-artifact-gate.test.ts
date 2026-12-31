@@ -492,7 +492,26 @@ test('release checker validates actual setup bytes and descriptor without instal
 
 test('workflow orders exact staged native gates before publication and public URL checks after it', async () => {
     const workflow = await readFile('.github/workflows/release.yml', 'utf8');
-    assert.match(workflow, /qualify-staged:[\s\S]*needs: \[website, desktop, linux, macos\]/);
+    for (const native of ['qualify-staged', 'qualify-staged-macos'])
+        assert.ok(
+            workflow
+                .split('    ' + native + ':\n')[1]
+                ?.split('strategy:')[0]
+                ?.includes('needs: [website, desktop, linux, macos, installer-receipts]'),
+            'Each native gate must wait for the reviewed installer receipts.',
+        );
+    assert.match(
+        workflow,
+        /installer-receipts:\s+needs: \[website, observe-windows-installers, observe-linux-installers, macos\]/,
+    );
+    const preparation = await readFile('.github/workflows/seal-installers.yml', 'utf8');
+    for (const required of [
+        'assemble-installer.mjs prepare',
+        'receive-review.mjs installer',
+        'assemble-installer.mjs seal',
+        'installer-qualification-',
+    ])
+        assert.ok(preparation.includes(required));
     assert.match(
         workflow,
         /publish:\s+needs:[\s\S]*?qualify-staged-macos,\s*qualify-staged-producers/,
