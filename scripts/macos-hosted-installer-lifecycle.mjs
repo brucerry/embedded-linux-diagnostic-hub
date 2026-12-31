@@ -43,17 +43,16 @@ const prior = {
     },
 };
 
-function observeOfflineBoundary(effects) {
+function observeOwnedBoundaries() {
     const readyValue = process.env.HUB_MAC_ANCHOR_READY_FD;
     const armedValue = process.env.HUB_MAC_ANCHOR_ARMED_FD;
-    if (readyValue === undefined && armedValue === undefined) return effects;
+    if (readyValue === undefined && armedValue === undefined) return {};
     delete process.env.HUB_MAC_ANCHOR_READY_FD;
     delete process.env.HUB_MAC_ANCHOR_ARMED_FD;
     const ready = Number(readyValue);
     const armed = Number(armedValue);
     assert.ok(Number.isSafeInteger(ready) && ready > 2);
     assert.ok(Number.isSafeInteger(armed) && armed > 2 && armed !== ready);
-    const offlineCase = 'macos-bundle:offline-launch';
     function exchange(message) {
         const bytes = Buffer.from(message + '\n');
         assert.ok(bytes.length < 1024);
@@ -63,25 +62,15 @@ function observeOfflineBoundary(effects) {
         assert.equal(response[0], 65);
     }
     return {
-        ...effects,
-        async launchOwned(fixture, ...args) {
-            if (fixture.id === offlineCase)
-                exchange(
-                    JSON.stringify(path.join(fixture.target, 'Contents/MacOS/Diagnostic Hub')),
-                );
-            return effects.launchOwned(fixture, ...args);
+        beforeLaunch(fixture) {
+            exchange(JSON.stringify(path.join(fixture.target, 'Contents/MacOS/Diagnostic Hub')));
         },
-        async quitOwned(fixture, owner) {
-            const result = await effects.quitOwned(fixture, owner);
-            if (fixture.id === offlineCase) {
-                try {
-                    exchange('Q');
-                } finally {
-                    closeSync(ready);
-                    closeSync(armed);
-                }
+        afterQuit(fixture) {
+            exchange('Q');
+            if (fixture.id === 'macos-bundle:remove') {
+                closeSync(ready);
+                closeSync(armed);
             }
-            return result;
         },
     };
 }
@@ -339,8 +328,8 @@ async function main() {
         ...Object.entries(options).flatMap(([key, value]) => ['--' + key, value]),
     ];
     const result = await runMacNativeCLI(argv, {
-        createEffects: async (...args) =>
-            observeOfflineBoundary(await createMacNativeEffects(...args)),
+        createEffects: (admission, io, options) =>
+            createMacNativeEffects(admission, io, { ...options, ...observeOwnedBoundaries() }),
         windowMs,
         exactHelper: true,
         hostedDiagnostics: true,

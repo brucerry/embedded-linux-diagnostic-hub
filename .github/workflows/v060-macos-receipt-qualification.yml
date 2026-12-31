@@ -2,7 +2,7 @@ name: Qualify staged v0.6.0 Mac installer observations
 
 on:
     push:
-        branches: [prep/v060-native-receipt-qualification]
+        branches: ['ci/v060-macos-all-owners-*']
 
 permissions:
     contents: read
@@ -44,17 +44,11 @@ jobs:
                   set -euo pipefail
                   python3 -I -B scripts/ci/observe-macos-installer-processes.py
                   node --import tsx scripts/macos-hosted-installer-lifecycle.mjs --verify-offline-process-observation
-            - name: Retain the installer observations and exact staged packages
+            - name: Retain the complete installer observations without archiving app packages
               if: ${{ !cancelled() }}
               uses: actions/upload-artifact@v4
               with:
                   name: v060-macos-same-run-observations-${{ matrix.arch }}
-                  path: |
-                      validation/macos-installer/
-                      release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip
-                      release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip.sha256
-                      release/macos-build-info-${{ matrix.arch }}.json
-                      release/download-run-macos.sh
-                      release/download-run-macos.sh.sha256
+                  path: validation/macos-installer/
                   if-no-files-found: error
                   retention-days: 30

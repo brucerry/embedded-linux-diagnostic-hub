@@ -570,6 +570,8 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             const retained = { desktop, fixture, closed: false, identity: null };
             io.state.desktops.push(retained);
             desktop.owner.publicationFDs = io.state.fds;
+            // The hosted observer arms before every actual launch, including data seeding.
+            dependencies.beforeLaunch?.(fixture);
             await io.wait('app-launch-attach', async () => {
                 desktop.launch();
                 await desktop.attach();
@@ -628,6 +630,7 @@ export async function createMacNativeEffects(admission, io, dependencies = {}) {
             );
             desktop.owner.shutdownActive();
             assert.equal(desktop.owner.reason, null);
+            dependencies.afterQuit?.(fixture, owner);
             return {
                 ownerId: owner.id,
                 exitObserved: desktop.owner.exitObserved,
