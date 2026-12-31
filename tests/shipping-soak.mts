@@ -100,6 +100,7 @@ async function durable(file: string, data: unknown) {
 }
 async function child(owner: ProductRunOwner) {
     const job = owner.job;
+    console.log(kind, mode, purpose, observer, control ?? 'positive', 'acquiring runtime');
     const asset = await fs.realpath(assetArg);
     const sha256 = process.env.HUB_STAGED_SHA256!;
     assert.match(sha256, /^[a-f0-9]{64}$/);
@@ -455,7 +456,9 @@ async function child(owner: ProductRunOwner) {
     let durableEnd = false;
     try {
         process.send!({ nonce: job.nonce, kind: 'shutdown-start' });
+        console.log(kind, mode, observer, 'joining product owners');
         const joined = await owner.join();
+        console.log(kind, mode, observer, 'product owners joined');
         await table.close();
         await fs.rm(taskRoot, { recursive: true, force: true, maxRetries: 3 });
         await assert.rejects(fs.lstat(taskRoot), { code: 'ENOENT' });
@@ -557,6 +560,7 @@ async function supervise() {
     history = await monitorPids([worker.pid], table.read, sampled);
     if (requested) history.shutdown();
     const outcome = await observed.outcome;
+    console.log(kind, mode, observer, 'worker observation settled');
     if (!outcome.closeObserved) throw Error('Owner pipe closure is unknown.');
     const retired = await history.join();
     await table.close();
@@ -578,6 +582,7 @@ async function supervise() {
         completedMs: productClock.now(),
     };
     await durable(path.join(output, 'closure.json'), record);
+    console.log(kind, mode, observer, 'recorded process closure');
     await fs.unlink(marker);
     assert.ok(record.completedMs < job.deadlineMs);
     assert.ok(

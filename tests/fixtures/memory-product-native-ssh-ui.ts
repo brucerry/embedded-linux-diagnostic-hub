@@ -215,7 +215,16 @@ async function targetUntil(
     for (;;) {
         const value = await gateway.control({ action: 'snapshot' });
         if (predicate(value)) return value;
-        assert.ok(Date.now() < deadline, 'Actual owned target boundary not observed.');
+        if (Date.now() >= deadline)
+            throw Error(
+                'Actual owned target boundary not observed. ' +
+                    JSON.stringify({
+                        owners: value.owners,
+                        opened: value.totals.openedChannels,
+                        closed: value.totals.closedChannels,
+                        events: value.events.slice(-12).map((e) => e.type),
+                    }),
+            );
         await new Promise((resolve) => setTimeout(resolve, 10));
     }
 }
