@@ -34,12 +34,14 @@ export async function packagedWebGateway(
     origin: string,
     gcMode: 'normal' | 'forced',
     targetOptions?: Parameters<typeof gatewaySshTarget>[0],
+    maximumRunMs = 85_000,
 ) {
     const installation = process.env.HUB_STOCK_GATEWAY_ROOT;
     const archiveFile = process.env.HUB_STOCK_GATEWAY_ARCHIVE;
     const expected = process.env.HUB_STOCK_GATEWAY_SHA256;
     const certRoot = process.env.HUB_STOCK_GATEWAY_CERT_ROOT;
     assert.ok(installation && archiveFile && expected && certRoot);
+    assert.ok(Number.isSafeInteger(maximumRunMs) && maximumRunMs > 0 && maximumRunMs <= 2_400_000);
     assert.match(expected, /^[0-9a-f]{64}$/);
     const root = await realpath(installation);
     const bytes = await readFile(archiveFile);
@@ -75,7 +77,7 @@ export async function packagedWebGateway(
         },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
-    const closed = once(child, 'close', { signal: AbortSignal.timeout(85_000) });
+    const closed = once(child, 'close', { signal: AbortSignal.timeout(maximumRunMs) });
     void closed.catch(() => {});
     let stdout = '';
     let stderr = '';

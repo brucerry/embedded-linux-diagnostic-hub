@@ -31,6 +31,7 @@ export async function exercisePackagedAutomation(
     page: Page,
     download: ReadDownload,
     calls: () => number,
+    viewerFormats: ReadonlyArray<'svg' | 'png' | 'pdf'> = ['svg', 'png', 'pdf'],
 ) {
     await page.getByRole('button', { name: 'Automation', exact: true }).click();
     const flow = page.getByRole('region', { name: 'Automation', exact: true });
@@ -75,7 +76,7 @@ export async function exercisePackagedAutomation(
     await flow.getByRole('button', { name: 'Show flow', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Automation flow', exact: true });
     const exports = [];
-    for (const extension of ['svg', 'png', 'pdf'] as const) {
+    for (const extension of viewerFormats) {
         const format = extension.toUpperCase();
         const bytes = await download(`viewer.${extension}`, () =>
             dialog.getByRole('button', { name: `Export ${format}`, exact: true }).click(),
