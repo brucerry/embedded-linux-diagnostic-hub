@@ -117,7 +117,8 @@ export class GatewayClient implements TerminalTransport {
         data?: unknown,
         options?: { signal?: AbortSignal; clock?: boolean; stream?: boolean },
     ): Promise<Record<string, unknown>> {
-        const sessionAtStart = this.sessionId;
+        const sessionAtStart = this.sessionId,
+            attemptAtStart = this.connectionAttempt;
         let response: Response;
         try {
             response = await fetch(`${this.url}${route}`, {
@@ -149,12 +150,17 @@ export class GatewayClient implements TerminalTransport {
             if (
                 this.sessionId &&
                 this.sessionId === sessionAtStart &&
+                this.connectionAttempt === attemptAtStart &&
                 [401, 404].includes(response.status) &&
                 !route.includes('/terminal') &&
                 !(options?.stream && response.status === 404) &&
                 !(options?.clock && response.status === 404)
             ) {
+                // An invalidated session has no pending connection to cancel. Retire
+                // only this generation before any listener can begin a replacement.
                 this.sessionId = '';
+                this.connectionAttempt = undefined;
+                if (this.failedDisconnectId === sessionAtStart) this.failedDisconnectId = '';
                 this.stopLifecycle();
                 for (const listener of this.listeners) listener();
             }
