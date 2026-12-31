@@ -1,0 +1,282 @@
+name: Verify stock functions in both GC modes on the pinned successor
+
+on:
+    push:
+        branches: [ci/v060-shipped-functional-gc-f133128]
+
+permissions:
+    contents: read
+
+env:
+    CANDIDATE: f133128d3a0ccc5488011438a469ea22ab6d2f9b
+    TREE: 3ddecd3e7625d1b8d073dd42b387ee7f01e74b0c
+
+jobs:
+    macos:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15
+                      arch: arm64
+                      app-dir: mac-arm64
+                    - runner: macos-15-intel
+                      arch: x64
+                      app-dir: mac
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 55
+        env:
+            CANDIDATE: c2adedca1609f82992ac427062fd6370bc723354
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+                  persist-credentials: false
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  path: candidate
+                  persist-credentials: false
+            - name: Verify the candidate and workflow bindings
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD^)" = "$CANDIDATE"
+                  test "$(git -C candidate rev-parse HEAD^{tree})" = "$TREE"
+                  test "$(git -C candidate rev-parse HEAD)" = "$CANDIDATE"
+            - uses: ./candidate/.github/actions/macos-build
+              with:
+                  arch: ${{ matrix.arch }}
+                  app-dir: ${{ matrix.app-dir }}
+                  source-dir: candidate
+                  source-sha: ${{ env.CANDIDATE }}
+                  installer-observation-only: 'true'
+            - name: Replay the canonical nine-case installer suite on this build
+              timeout-minutes: 26
+              working-directory: candidate
+              run: |
+                  set -euo pipefail
+                  export GITHUB_WORKSPACE="$PWD" GITHUB_SHA="$CANDIDATE"
+                  python3 -I -B scripts/ci/observe-macos-installer-processes.py
+                  node --import tsx scripts/macos-hosted-installer-lifecycle.mjs --verify-offline-process-observation
+            - name: Exercise the installed package and normal LaunchServices
+              timeout-minutes: 15
+              working-directory: candidate
+              run: GITHUB_SHA="$CANDIDATE" node tests/macos-installer-smoke.mjs
+            - name: Verify packaged SSH, trust, reports, updates and native windows
+              timeout-minutes: 12
+              working-directory: candidate
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              run: |
+                  set -euo pipefail
+                  for gc_mode in normal forced; do
+                      HUB_DESKTOP_GC_MODE="$gc_mode" node --import tsx tests/desktop-smoke.ts
+                  done
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: macos-shipped-functions-and-installer-evidence-${{ matrix.arch }}
+                  path: |
+                      candidate/validation/macos-installer/
+                      candidate/test-results/native-window-*-state.json
+                      candidate/release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip
+                      candidate/release/Diagnostic-Hub-macos-${{ matrix.arch }}.zip.sha256
+                      candidate/release/macos-build-info-${{ matrix.arch }}.json
+                  if-no-files-found: warn
+                  retention-days: 14
+    linux:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - run: |
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^{tree})" = "$TREE"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Prepare the private SDK for the native Linux build
+              run: |
+                  set -euo pipefail
+                  sdk_path_file=$(mktemp "$RUNNER_TEMP/hub-sdk-path.XXXXXXXX")
+                  GITHUB_PATH="$sdk_path_file" python3 -B -I scripts/prepare-linux-private-sdk.py
+            - name: Build the exact Linux distribution archives
+              run: |
+                  set -euo pipefail
+                  PATH="${HUB_PRIVATE_SDK_ROOT:?}/bin:$PATH" npm run package:linux
+                  npm run verify:linux
+                  GITHUB_SHA="$CANDIDATE" node scripts/record-linux-build.mjs
+                  npm run checksums
+            - name: Exercise packaged SSH, trust, reports and updates on the shipping AppImage
+              env:
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_TEST_APPIMAGE: '1'
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub-linux-x64.AppImage
+                  HUB_NATIVE_CYCLES: '100'
+              run: |
+                  set -euo pipefail
+                  for gc_mode in normal forced; do
+                      HUB_DESKTOP_GC_MODE="$gc_mode" xvfb-run -a node --import tsx tests/desktop-smoke.ts
+                  done
+            - name: Exercise the actual shipping folder archive
+              env:
+                  HUB_TEST_SANDBOX: '1'
+              run: |
+                  set -euo pipefail
+                  scratch="$(mktemp -d "$RUNNER_TEMP/hub-shipped-folder.XXXXXXXX")"
+                  (cd release && sha256sum -c Diagnostic-Hub-linux-x64.tar.gz.sha256)
+                  tar --no-same-owner --no-same-permissions -xzf release/Diagnostic-Hub-linux-x64.tar.gz -C "$scratch"
+                  export HUB_TEST_EXECUTABLE="$scratch/Diagnostic-Hub-linux-x64/AppRun"
+                  export HUB_STAGED_ASSET=Diagnostic-Hub-linux-x64.tar.gz
+                  export HUB_STAGED_IDENTITY="$RUNNER_TEMP/shipped-folder-runtime.json"
+                  xvfb-run -a node --import tsx tests/staged-artifact-native.mts
+                  for gc_mode in normal forced; do
+                      HUB_DESKTOP_GC_MODE="$gc_mode" xvfb-run -a node --import tsx tests/desktop-smoke.ts
+                  done
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: Diagnostic-Hub-linux-x64
+                  path: |
+                      release/Diagnostic-Hub-linux-x64.AppImage
+                      release/Diagnostic-Hub-linux-x64.AppImage.sha256
+                      release/Diagnostic-Hub-linux-x64.tar.gz
+                      release/Diagnostic-Hub-linux-x64.tar.gz.sha256
+                      release/linux-build-info.json
+                  if-no-files-found: error
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: linux-shipped-function-evidence
+                  path: |
+                      ${{ runner.temp }}/shipped-folder-runtime.json
+                      test-results/native-window-*-state.json
+                  if-no-files-found: warn
+
+    windows:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 50
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.3'
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE -or
+                      (git rev-parse 'HEAD^{tree}') -ne $env:TREE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run verify:package
+            - name: Build the shipping Setup from the verified Windows payload
+              shell: pwsh
+              run: |
+                  $env:GITHUB_SHA = $env:CANDIDATE
+                  node scripts/staged-artifact-gate.mjs build-setup
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  npm run checksums
+            - name: Read sandboxed runtime identity from the stock portable executable
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_STAGED_ASSET: Diagnostic-Hub.exe
+                  HUB_STAGED_IDENTITY: ${{ runner.temp }}/portable-runtime.json
+              run: node --import tsx tests/staged-artifact-native.mts
+            - name: Exercise the same portable executable in both GC modes
+              env:
+                  HUB_TEST_EXECUTABLE: ${{ github.workspace }}/release/Diagnostic-Hub.exe
+                  HUB_TEST_WINDOWS_PORTABLE: '1'
+                  HUB_TEST_SANDBOX: '1'
+                  HUB_NATIVE_CYCLES: '100'
+              shell: pwsh
+              run: |
+                  foreach ($mode in @('normal', 'forced')) {
+                      $env:HUB_DESKTOP_GC_MODE = $mode
+                      node --import tsx tests/desktop-smoke.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  }
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: windows-shipped-functions
+                  path: |
+                      release/Diagnostic-Hub.exe
+                      release/Diagnostic-Hub.exe.sha256
+                      release/Diagnostic-Hub-Windows-x64-Setup.exe*
+                      ${{ runner.temp }}/portable-runtime.json
+                      test-results/native-window-*-state.json
+                  if-no-files-found: warn
+                  retention-days: 14
+
+    web:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.before == '0000000000000000000000000000000000000000' &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24.22.2'
+                  package-manager-cache: false
+            - run: |
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse HEAD^{tree})" = "$TREE"
+                  npm ci --ignore-scripts
+                  npx --no-install playwright install --with-deps chromium firefox webkit
+            - name: Build the shipping Web and Gateway archives
+              run: |
+                  npm run package:web
+                  npm run package:gateway
+                  npm run checksums
+            - name: Verify public functions in three engines on the same stock ZIP
+              run: |
+                  set -euo pipefail
+                  for gc_mode in normal forced; do
+                      HUB_WEB_GC_MODE="$gc_mode" npx --no-install playwright test --config playwright.portability.config.ts --workers=1
+                  done
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: web-shipped-functions
+                  path: |
+                      release/*.zip
+                      release/*.zip.sha256
+                      release/*.tar.gz
+                      release/*.tar.gz.sha256
+                      test-results/web-portability*.json
+                  if-no-files-found: warn
+                  retention-days: 14
