@@ -82,7 +82,7 @@ async function readRecords(records, readBytes) {
 // The adapter writes prequit before issuing normalQuit, then snapshots the same owned
 // desktop after normalQuit acknowledged root exit, complete pipes and transport closure.
 // Validate those phase semantics only for v2, which retains both full adapter records.
-function inspectMacOfflineSnapshots(before, closed) {
+export function inspectMacOfflineSnapshots(before, closed) {
     for (const key of [
         'quitIntent',
         'quitScheduledAck',
@@ -217,6 +217,13 @@ export async function readMacOfflineProcessObservation(value, item, expected, re
     assert.equal(record.app.root.pid, value.observation.closed.closure.pid);
     assert.equal(record.app.allObservedProcessIdsAbsentAfterNormalQuit, true);
 
+    return replayMacProcessLineage(record);
+}
+
+/** Replay one continuous per-launch Endpoint Security event stream including both anchors. */
+export function replayMacProcessLineage(record) {
+    assert.equal(record.observerReady, true);
+    assert.equal(record.app.allObservedProcessIdsAbsentAfterNormalQuit, true);
     const continuous = record.eventSequences;
     assert.ok(Array.isArray(continuous) && continuous.length > 0 && continuous.length <= 8192);
     assert.ok(Number.isSafeInteger(record.streamFirstSequence) && record.streamFirstSequence >= 0);

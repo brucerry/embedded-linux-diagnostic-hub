@@ -20,7 +20,12 @@ START_TIME = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{1,9}Z')
 EXE = ('Contents', 'MacOS', 'Diagnostic Hub')
 APP_STREAM_LIMIT = 384 * 1024 * 1024
 case_id = 'macos-bundle:offline-launch'
-case_path = 'offline-launch/Applications/Diagnostic Hub.app'
+# Exactly the launches performed by the native adapter, including profile/report seeding.
+LAUNCHES = (
+    ('offline-launch', 1), ('busy-refusal', 1), ('repair', 1),
+    ('update-distinct-version', 1), ('interrupted-recovery', 1),
+    ('profile-report-preservation', 1), ('profile-report-preservation', 2), ('remove', 1),
+)
 
 
 class Refusal(Exception):
@@ -405,6 +410,18 @@ def observe(events, result, target, driver, ready, armed):
     require_absence(events, retired)
     pulse(events, 'after-offline-process-absence')
     require(not lineage.active and retired == lineage.process_ids, 'late-offline-descendant')
+    # Bind the exec's real inode before allowing a Repair, update or removal.
+    executable, inode = digest_file(target, 256 * 1024 * 1024)
+    asar, _ = digest_file(target.parents[1] / 'Resources/app.asar', 256 * 1024 * 1024)
+    require(inode == lineage.executable_stat, 'installed-image-changed')
+    result['app'] = {
+        'root': lineage.root, 'rootExitSequence': lineage.root_exit,
+        'driver': lineage.driver_identity,
+        'installedImage': {'device': str(inode[0]), 'inode': str(inode[1])},
+        'observedDescendants': len(lineage.process_ids) - 1,
+        'allObservedProcessIdsAbsentAfterNormalQuit': True,
+        'installedExecutable': executable, 'installedAsar': asar,
+    }
     require(armed.write(b'A') == 1, 'offline-retirement-acknowledgement-failed')
     return lineage
 
@@ -480,18 +497,52 @@ def exercise(result, candidate):
         ready_child.close()
         armed_child.close()
         try:
-            require(select.select([ready], [], [], 300)[0], 'offline-launch-boundary-timeout')
-            target = Path(json.loads(ready.readline(1024)))
-            relative = target.relative_to(candidate.parent)
-            require(len(relative.parts) == 7
-                    and re.fullmatch(r'diagnostic-hub-v060-macos-native-run-[a-f0-9]{32}', relative.parts[0])
-                    and relative.parts[1:] == (*Path(case_path).parts, *EXE)
-                    and target.resolve(strict=True) == target, 'unexpected-offline-launch-path')
-            lineage = probe(result, lambda events, _: observe(
-                events, result, target, driver, ready, armed,
-            ))
+            roots, extra = set(), []
+            for name, ordinal in LAUNCHES:
+                require(select.select([ready], [], [], 300)[0], 'owned-launch-boundary-timeout')
+                target = Path(json.loads(ready.readline(1024)))
+                relative = target.relative_to(candidate.parent)
+                require(len(relative.parts) == 7
+                        and re.fullmatch(r'diagnostic-hub-v060-macos-native-run-[a-f0-9]{32}', relative.parts[0])
+                        and relative.parts[1:] == (name, 'Applications', 'Diagnostic Hub.app', *EXE)
+                        and target.resolve(strict=True) == target, 'unexpected-owned-launch-path')
+                roots.add(relative.parts[0])
+                require(len(roots) == 1, 'fixture-root-drift')
+                if name == 'offline-launch':
+                    selected = result
+                else:
+                    selected = {key: result[key] for key in ('sourceCommit', 'sourceTree', 'observerCommit',
+                                                            'runId', 'runAttempt', 'lane', 'schemaVersion')}
+                    selected.update({'kind': 'macos-owned-process-lineage', 'caseId': 'macos-bundle:' + name,
+                                     'ordinal': ordinal, 'executable': str(target)})
+                    extra.append((name, ordinal, selected))
+                lineage = probe(selected, lambda events, _: observe(
+                    events, selected, target, driver, ready, armed,
+                ))
+                if name == 'offline-launch':
+                    offline = lineage
             require(driver.wait(timeout=850) == 0, 'native-installer-cases-failed')
-            bind(result, candidate, lineage)
+            bind(result, candidate, offline)
+            observed = candidate / 'validation/macos-installer'
+            for name, ordinal, selected in extra:
+                prefix = observed / name / 'evidence'
+                owner = json.loads(read_bounded(prefix / f'app-{ordinal}-prequit.json', 8192))
+                closed = json.loads(read_bounded(prefix / f'app-{ordinal}-closure.json', 8192))
+                require(owner['ownerId'] == closed['ownerId']
+                        and owner['identity']['pid'] == selected['app']['root']['pid']
+                        and closed['closure']['pid'] == selected['app']['root']['pid']
+                        and owner['closure']['launch']['executable'] == selected['executable'],
+                        'owned-observer-identity-drift')
+                selected['ownerId'] = owner['ownerId']
+                data = (json.dumps(selected, separators=(',', ':')) + '\n').encode()
+                require(len(data) <= 128 * 1024, 'lineage-record-size-limit')
+                write_owned(prefix / f'app-{ordinal}-lineage.json', data)
+            parent = {'schemaVersion': 1, 'kind': 'macos-native-adapter-join',
+                      'pid': driver.pid, 'exitCode': driver.returncode, 'signal': None,
+                      'launched': len(LAUNCHES), 'sourceCommit': source, 'sourceTree': result['sourceTree'],
+                      'runId': result['runId'], 'runAttempt': result['runAttempt'], 'lane': result['lane']}
+            write_owned(observed / 'evidence/adapter-join.json',
+                        (json.dumps(parent, separators=(',', ':')) + '\n').encode())
         finally:
             if driver.poll() is None:
                 armed.close()
