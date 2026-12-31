@@ -194,7 +194,7 @@ export async function readMacOfflineProcessObservation(value, item, expected, re
     assert.equal(bytes.length, ref.bytes);
     assert.equal(hash(bytes), ref.sha256);
     const record = parsed(bytes);
-    assert.equal(record.schemaVersion, 2);
+    assert.ok(record.schemaVersion === 2 || record.schemaVersion === 3);
     assert.equal(record.kind, 'macos-independent-offline-installer-process-observation');
     assert.equal(record.status, 'offline-process-lineage-observed-retired');
     assert.equal(record.observerReady, true);
@@ -256,7 +256,16 @@ export async function readMacOfflineProcessObservation(value, item, expected, re
         forked = new Set();
     assert.ok(Array.isArray(events) && events.length > 0 && events.length <= 256);
     const root = instance(record.app.root);
+    const nativeParentBinding = record.schemaVersion === 3;
+    if (nativeParentBinding) {
+        instance(record.app.driver);
+        assert.notEqual(record.app.driver.pid, record.app.root.pid);
+        keys(record.app.installedImage, ['device', 'inode']);
+        for (const integer of Object.values(record.app.installedImage))
+            assert.match(integer, /^[1-9][0-9]{0,19}$/);
+    }
     let previous = anchors.get('before-offline-launch'),
+        rootExecuted = false,
         rootExited = false;
     for (const event of events) {
         assert.ok(Number.isSafeInteger(event.sequence) && event.sequence > previous);
@@ -265,13 +274,27 @@ export async function readMacOfflineProcessObservation(value, item, expected, re
         const identity = instance(event.process);
         if (event.kind === 'fork') {
             assert.ok(!forked.has(identity));
-            if (identity === root) assert.ok(event.root && forked.size === 0);
-            else assert.deepEqual(live.get(instance(event.parent)), event.parent);
+            if (identity === root) {
+                assert.ok(event.root && forked.size === 0);
+                if (nativeParentBinding) assert.deepEqual(event.parent, record.app.driver);
+            } else {
+                assert.ok(rootExecuted, 'Descendant fork preceded the root exec.');
+                assert.deepEqual(live.get(instance(event.parent)), event.parent);
+            }
             live.set(identity, event.process);
             forked.add(identity);
         } else if (event.kind === 'exec') {
             assert.ok(live.has(identity));
-            if (identity === root) assert.deepEqual(event.process, record.app.root);
+            if (identity === root) {
+                assert.ok(event.root && !rootExecuted, 'Missing or repeated root exec binding.');
+                assert.deepEqual(event.process, record.app.root);
+                if (nativeParentBinding) {
+                    const { pid, auditVersion } = record.app.driver;
+                    assert.deepEqual(event.parentAudit, { pid, auditVersion });
+                    assert.deepEqual(event.image, record.app.installedImage);
+                }
+                rootExecuted = true;
+            }
             live.set(identity, event.process);
         } else {
             assert.equal(event.kind, 'exit');
@@ -291,7 +314,7 @@ export async function readMacOfflineProcessObservation(value, item, expected, re
     }
     assert.ok(previous < anchors.get('after-offline-quit'));
     assert.ok(anchors.get('after-offline-quit') < anchors.get('after-offline-process-absence'));
-    assert.ok(rootExited && live.size === 0 && forked.size > 1);
+    assert.ok(rootExecuted && rootExited && live.size === 0 && forked.size > 1);
     assert.equal(record.app.observedDescendants, forked.size - 1);
     return { observedDescendants: record.app.observedDescendants, releaseAcceptance: false };
 }
