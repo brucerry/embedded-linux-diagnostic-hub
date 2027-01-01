@@ -7,6 +7,16 @@ export const fastReviewRef = (commit) => {
     return 'refs/heads/reviews/v060-fast-' + commit;
 };
 
+// Main must keep working after the short-lived review branches have been merged.
+// A single Git note carries the same signed envelope under its exact source ID.
+export function fastReviewLocation(commit, ref) {
+    assert.match(commit, /^[a-f0-9]{40}$/);
+    if (ref === 'refs/heads/main') {
+        return { ref: 'refs/notes/diagnostic-hub/linux-fast/' + commit, file: commit };
+    }
+    return { ref: fastReviewRef(commit), file: fastReviewFile };
+}
+
 // Bind adoption to the exact checkout and exact bytes, separately from the signed
 // full-product budgets and results. Never take the verification key from the ref.
 export function linuxFastSubject(source, bytes) {
