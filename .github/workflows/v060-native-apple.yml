@@ -1,0 +1,374 @@
+name: Measure native and Chromium renderer allocations on Apple Silicon
+'on':
+    push:
+        branches:
+            - ci/v060-apple-footprint-599ba2d
+permissions:
+    contents: read
+jobs:
+    apple-silicon:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.run_attempt == 1 && github.event_name
+            == 'push' && github.ref == 'refs/heads/ci/v060-apple-footprint-599ba2d' &&
+            github.event.before == '0000000000000000000000000000000000000000'
+        strategy:
+            fail-fast: false
+            matrix:
+                gc:
+                    - normal
+                    - forced
+        runs-on: macos-15
+        timeout-minutes: 166
+        env:
+            HUB_SCOPE: darwin-arm64
+            HUB_GC: ${{ matrix.gc }}
+            HUB_CANDIDATE: 599ba2dbd473077c7c08ba091e0103393d6bf0f0
+            HUB_MAC_ARCH: arm64
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: 599ba2dbd473077c7c08ba091e0103393d6bf0f0
+                  persist-credentials: false
+            - uses: ./.github/actions/macos-build
+              with:
+                  source-sha: 599ba2dbd473077c7c08ba091e0103393d6bf0f0
+                  arch: arm64
+                  app-dir: mac-arm64
+                  installer-observation-only: 'true'
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Install the Apple Silicon bundle from this diagnostic build
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  GITHUB_SHA="$HUB_CANDIDATE" node tests/macos-installer-smoke.mjs
+            - name: Observe three consecutive workload windows in the same process tree
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  umask 077
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  test "$(git rev-parse HEAD^{tree})" = "dd07a3ba33db886d28b2060e8391fd7ecffd759d"
+                  test -z "$(git status --porcelain --untracked-files=no)"
+                  mkdir -p validation/resident
+                  xcrun clang -Wall -Wextra -Werror -O2 tests/fixtures/macos-stock-memory.c -o validation/renderer-physical
+                  cat > validation/stats.inc <<'STATS'
+                          async diagnosticCounts(pid: number, detailed: boolean) {
+                              const page = main.page
+                              assert.ok(main.desktop && Number.isSafeInteger(pid) && pid > 1)
+                              const live = async () => main.desktop!.app.evaluate(({app, BrowserWindow})=>{
+                                const id = BrowserWindow.getAllWindows()[0].webContents.getOSProcessId()
+                                return {id, native:app.getAppMetrics().find(r=>r.pid===id)?.memory}
+                              })
+                              const before = await live()
+                              assert.equal(before.id,pid)
+                              const data:any=await page.evaluate(()=>({
+                                  nodes:document.getElementsByTagName('*').length,
+                                  documents:window.frames.length,
+                                  resourceTiming:performance.getEntriesByType('resource').length,
+                                  foreground:document.visibilityState,
+                                  origin:performance.timeOrigin,
+                                  textLength:document.body.textContent?.length,
+                                  domImages:document.images.length,
+                                  drawings:document.querySelectorAll('canvas').length,
+                                  fonts:document.fonts.size
+                              }))
+                              const s=await page.context().newCDPSession(page)
+                              try {
+                                  data.dom=await s.send('Memory.getDOMCounters')
+                                  if(detailed) {
+                                      const dumps:any[]=[]
+                                      let active=false, done=false
+                                      const limited=(tag:string)=>/^[a-zA-Z0-9_.-]{1,72}(\/[a-zA-Z0-9_.-]{1,72}){0,2}$/.test(tag) && !/0x|\d{5}/.test(tag)
+                                      s.on('Tracing.dataCollected',({value})=>{
+                                          for(const e of value){
+                                              if(e.pid!==pid || e.ph!=='v' || !e.args?.dumps?.allocators) continue
+                                              const sizes:Record<string,number>={}
+                                              const byGroup:Record<string,number>={}
+                                              for(const [tag,node] of Object.entries(e.args.dumps.allocators) as any){
+                                                  const a=node?.attrs?.size
+                                                  if(a?.units!=='bytes'||typeof a.value!=='string'||!/^[a-f0-9]+$/i.test(a.value))continue
+                                                  const size=Number.parseInt(a.value,16)
+                                                  if(!Number.isSafeInteger(size)||!size)continue
+                                                  if(limited(tag)&&Object.keys(sizes).length<520)sizes[tag]=size
+                                                  const group=tag.split('/')[0]
+                                                  if(limited(group))byGroup[group]=(byGroup[group]||0)+1
+                                              }
+                                              dumps.push({sizes,byGroup})
+                                          }
+                                      })
+                                      s.once('Tracing.tracingComplete',()=>{done=true})
+                                      try{
+                                          await s.send('Tracing.start',{transferMode:'ReportEvents',traceConfig:{includedCategories:['disabled-by-default-memory-infra'],excludedCategories:['*'],recordMode:'recordUntilFull'}})
+                                          active=true
+                                          const r=await s.send('Tracing.requestMemoryDump',{deterministic:false,levelOfDetail:'detailed'})
+                                          data.traceAccepted=r.success
+                                      }catch{data.traceUnavailable=true}
+                                      finally{
+                                          if(active){
+                                              await s.send('Tracing.end')
+                                              for(let n=0;n<100&&!done;n++)await new Promise(r=>setTimeout(r,40))
+                                          }
+                                      }
+                                      data.trace={done,dumps}
+                                  }
+                              } finally {await s.detach()}
+                              const after=await live()
+                              assert.equal(after.id,pid)
+                              data.electron=before.native
+                              return data
+                          },
+
+                  STATS
+                  python3 -I -B - <<'PYIN'
+                  from pathlib import Path
+                  root=Path('tests/fixtures')
+                  host=(root/'shipping-host.mts').read_text()
+                  key="        identity: main.identity,"
+                  assert host.count(key)==1
+                  (root/'resident-diagnostic-host.mts').write_text(host.replace(key,key+'\n'+Path('validation/stats.inc').read_text()))
+                  PYIN
+                  cat > validation/resident-run.mts <<'TSRESEARCH'
+                  // Separate diagnostic. Three consecutive workload windows in one runtime, without releasing the profile.
+                  // No release report, policy, or acceptance. Short-lived test information contains only aggregates.
+                  import {shippingHost} from '../tests/fixtures/resident-diagnostic-host.mts'
+                  import {processTable} from '../tests/fixtures/shipping-processes.mts'
+                  import {shippingWeight, planShippingCycle, phaseCount, shippingCases} from '../scripts/lib/shipping-workload.mjs'
+                  import assert from 'node:assert/strict'
+                  import {setTimeout as wait} from 'node:timers/promises'
+                  import {createHash} from 'node:crypto'
+                  import path from 'node:path'
+                  import fs from 'node:fs/promises'
+                  import os from 'node:os'
+                  import {execFileSync} from 'node:child_process'
+                  const {HUB_GC:mode,HUB_SCOPE:kind,HUB_CANDIDATE:commit,GITHUB_RUN_ID:id,GITHUB_SHA:tool,GITHUB_RUN_ATTEMPT:attempt}=process.env;
+                  const [asset,exe]=process.argv.slice(2)
+                  const git=(...args:string[])=>execFileSync('git',args,{encoding:'utf8'}).trim();
+                  assert.equal(commit,git('rev-parse','HEAD'))
+                  assert.equal(commit,'599ba2dbd473077c7c08ba091e0103393d6bf0f0')
+                  assert.equal(attempt,'1')
+                  assert.ok(mode==='normal'||mode==='forced')
+                  assert.equal(typeof global.gc,mode==='forced'?'function':'undefined')
+                  assert.ok(kind==='darwin-arm64'||kind==='webkit')
+                  const wanted=process.env.HUB_STAGED_SHA256!;
+                  const checked=async()=>assert.equal(createHash('sha256').update(await fs.readFile(asset)).digest('hex'),wanted)
+                  await checked()
+                  const directory=await fs.realpath(await fs.mkdtemp(path.join(process.platform==='linux'?'/tmp':os.tmpdir(),'hub-window-')))
+                  const table=await processTable()
+                  const out=await fs.open('validation/resident/trajectory.jsonl','wx',0o600)
+                  const start=performance.now()
+                  const log=async (op:string,data:object)=>{
+                   await out.writeFile(JSON.stringify({op,elapsedMs:performance.now()-start,...data})+'\n')
+                   await out.sync()
+                  }
+                  await log('begin',{kind,mode,commit,tree:git('rev-parse','HEAD^{tree}'),id,tool,attempt,releaseAcceptance:false,asset:path.basename(asset),sha256:wanted,
+                   system:[os.platform(),os.arch(),os.release(),os.cpus().length,os.totalmem(),process.env.ImageOS,process.env.ImageVersion],gateway:process.env.HUB_STOCK_GATEWAY_SHA256??null})
+                  let target:Awaited<ReturnType<typeof shippingHost>>|undefined
+                  let anchor:string|undefined
+                  const totals={warmup:0,cycles:0,idles:0,windows:0}
+                  async function details(p:any){
+                   const {pid,role,created,rssBytes,heapUsedBytes,externalBytes,arrayBuffersBytes}=p
+                   let parts:Record<string,number>={},limits:string[]=[]
+                   if(process.platform==='linux'){
+                     const prefix='/proc/'+pid+'/'
+                     const check=async()=>{const value=await fs.readFile(prefix+'stat','utf8');assert.equal(value.slice(value.lastIndexOf(')')+2).split(' ')[19],created)}
+                     await check()
+                     for(const file of ['status','smaps_rollup']){
+                       try{
+                         const stats=await fs.readFile(prefix+file,'utf8')
+                         for(const m of stats.matchAll(/^(VmRSS|VmHWM|RssAnon|RssFile|RssShmem|VmSwap|Pss|Pss_Anon|Pss_File|Pss_Shmem|Private_Dirty|Private_Clean|Anonymous|SwapPss):\s+(\d+) kB$/gm))parts[m[1]]=Number(m[2])*1024
+                       }catch(e:any){if(!['EACCES','EPERM'].includes(e.code))throw e;limits.push(file+':'+e.code)}
+                     }
+                     await check()
+                   }
+                   return {pid,role,created,rssBytes,heapUsedBytes:heapUsedBytes??null,externalBytes:externalBytes??null,arrayBuffersBytes:arrayBuffersBytes??null,parts,limits}
+                  }
+                  const rendererNative=async(pid:number,detailed:boolean)=>{
+                   const binary=path.resolve('validation/renderer-physical')
+                   assert.ok(Number.isSafeInteger(pid)&&pid>1)
+                   const frameworks=await fs.realpath(path.resolve(path.dirname(await fs.realpath(exe)),'..','Frameworks'))
+                   const apps=(await fs.readdir(frameworks)).filter(n=>n.endsWith('Helper (Renderer).app'))
+                   assert.equal(apps.length,1)
+                   const image=await fs.realpath(path.join(frameworks,apps[0],'Contents','MacOS',apps[0].slice(0,-4)))
+                   assert.ok(image.startsWith(frameworks+'/'))
+                   function sample(){
+                     const v=JSON.parse(execFileSync(binary,[String(pid),image],{timeout:4000,encoding:'utf8',maxBuffer:1024}))
+                     assert.equal(v.pid,pid)
+                     assert.ok(v.physicalFootprintBytes>0&&v.residentBytes>0)
+                     return v
+                   }
+                   const result=sample()
+                   if(detailed){
+                      // No addresses, command lines, file names or application contents in diagnostic logs.
+                      try{
+                        const summary=execFileSync('/usr/bin/vmmap',['-summary',String(pid)],{timeout:12000,encoding:'utf8',maxBuffer:2*1024**2,stdio:['ignore','pipe','ignore']})
+                        result.map=summary.split('\n').map(l=>l.trim()).filter(l=>/^(?:Physical footprint|MALLOC|CoreAnimation|CoreGraphics|IOAccelerator|IOSurface|mapped file|VM_ALLOCATE|SQLite|__DATA|TOTAL |STACK |STACK GUARD|Image IO|Foundation|Dispatch|WebKit|JS JIT)/.test(l) && !/0x|\/|@/.test(l)&&l.length<250).slice(0,100)
+                      }catch{result.mapUnavailable=true}
+                      const after=sample()
+                      for(const k of ['startedEpochSeconds','startedMicroseconds'])assert.equal(after[k],result[k])
+                   }
+                   return result
+                  }
+
+                  async function record(extra:any){
+                   const row=await target!.checkpoint()
+                   assert.equal(row.collection.pageAcknowledged,mode==='forced')
+                   const proc=await Promise.all(row.processes.map(details))
+                   assert.equal(proc.filter(v=>v.role==='renderer').length,1)
+                   const pid=proc.find(p=>p.role==='renderer')!.pid
+                   const detailed=extra.ordinal===0||extra.ordinal===49||extra.ordinal===99||extra.ordinal===11&&extra.label==='warmup'||extra.offset===120||extra.offset===300
+                   const footprint=await rendererNative(pid,detailed)
+                   const stats=await target!.diagnosticCounts(pid,detailed)
+                   stats.footprint=footprint
+                   if(detailed)console.log('owned renderer',extra.window,extra.ordinal??extra.offset,footprint.physicalFootprintBytes,stats.dom.nodes,stats.trace?.dumps.length,footprint.map?.length)
+                   if(mode==='forced'){global.gc!();await new Promise(r=>setImmediate(r));global.gc!()}
+                   await log('observation',{...extra,proc,rendererHeap:row.rendererHeap??null,controller:process.memoryUsage(),disk:row.disk,metrics:stats,
+                   activeSessions:row.service.gateway?.activeSessions??null,owners:row.owners.owners,controlsClosed:row.owners.controlsClosed,serialClosed:row.owners.serial.opens===row.owners.serial.closes,collection:row.collection})
+                  }
+                  async function phase(label:'warmup'|'measured',window:number,duration:number){
+                   const plans=Array.from({length:phaseCount[label]},(_,i)=>planShippingCycle(kind,label,i))
+                   const total=plans.reduce((s,p)=>s+shippingWeight(kind,p),0)
+                   const t=performance.now()
+                   let pos=0
+                   const operations=new Set<string>()
+                   for(const plan of plans){
+                     const started=performance.now()
+                     const result=await target!.cycle(plan,()=>{})
+                     assert.equal(result.retained.length,plan.diskRecords)
+                     if(anchor===undefined)anchor=result.anchor
+                     assert.equal(result.anchor,anchor)
+                     for(const op of result.coverage)operations.add(op)
+                     pos+=shippingWeight(kind,plan)
+                     const activeMs=performance.now()-started
+                     const due=t+pos*duration/total
+                     if(due>performance.now())await wait(due-performance.now())
+                     await record({label,window,ordinal:plan.ordinal,state:plan.stateKey,records:plan.diskRecords,committedBytes:plan.diskBytes,coverage:result.coverage,payloadBytes:plan.payloadBytes,activeMs})
+                     if(label==='warmup')totals.warmup++
+                     else totals.cycles++
+                     if(!(plan.ordinal%10))console.log(kind,mode,label,window,plan.ordinal,'checked')
+                   }
+                   if(label==='measured'){
+                     assert.deepEqual([...operations].sort(),shippingCases(kind))
+                     totals.windows++
+                   }
+                   await log('boundary',{label,window,completed:performance.now()-t,cases:operations.size})
+                  }
+                  try{
+                   target=await shippingHost({kind,mode,asset,sha256:wanted,executable:exe||undefined,directory,sampled:true,read:table.read})
+                   await phase('warmup',0,300250)
+                   for(let window=1;window<=3;window++){
+                    await phase('measured',window,1800250)
+                    const end=performance.now()
+                    for(const offset of [15,60,120,...(window===3?[300]:[])]){
+                     const left=end+1000*offset-performance.now()
+                     if(left>0)await wait(left)
+                     await record({label:'idle',window,offset,state:'growing/3'})
+                     totals.idles++
+                    }
+                   }
+                  } finally {
+                   try{
+                    if(target){
+                     const result=await target.close()
+                     assert.ok(result.closed)
+                     if(kind==='webkit')assert.equal(result.gatewayExit?.normalGatewayExit,true)
+                     await checked()
+                     await log('close',{...totals,gatewayExit:result.gatewayExit?.normalGatewayExit??null,closed:true})
+                    }
+                   }finally{await table.close();await out.close()}
+                  }
+                  assert.deepEqual(totals,{cycles:300,warmup:12,windows:3,idles:10})
+                  console.log('Diagnostic only. Three windows closed.',kind,mode,totals)
+
+
+                  TSRESEARCH
+                  cat > validation/resident-run.sh <<'SHRESEARCH'
+                  #!/usr/bin/env bash
+                  # One scope per hosted VM. No network input to the app except its synthetic loopback device.
+                  set -euo pipefail
+                  umask 077
+                  test "$(git rev-parse HEAD)" = "$HUB_CANDIDATE"
+                  test "$GITHUB_RUN_ATTEMPT" = 1
+                  test "$GITHUB_REPOSITORY" = brucerry/embedded-linux-diagnostic-hub
+                  export HUB_STOCK_GATEWAY_CERT_ROOT HUB_STOCK_GATEWAY_ROOT HUB_STOCK_GATEWAY_ARCHIVE HUB_STOCK_GATEWAY_SHA256
+                  executable=''
+                  check_lab_file() {
+                      node --input-type=module - "$1" <<'JS'
+                  import {readFile} from 'node:fs/promises';
+                  import path from 'node:path';
+                  import assert from 'node:assert/strict';
+                  import {stagedAssetHash} from './tests/fixtures/staged-workload.ts';
+                  const name=process.argv[2];
+                  const {sha256}=await stagedAssetHash(name);
+                  const checksum=await readFile(name+'.sha256','utf8');
+                  assert.equal(checksum.trimEnd(),sha256+'  '+path.basename(name));
+                  console.log(sha256);
+                  JS
+                  }
+                  case "$HUB_SCOPE" in
+                      linux-folder)
+                          asset="$PWD/release/Diagnostic-Hub-linux-x64.tar.gz"
+                          check_lab_file "$asset" >/dev/null
+                          dest=$(mktemp -d "$RUNNER_TEMP/stock-folder.XXXXXXXX")
+                          tar --no-same-owner --no-same-permissions -xzf "$asset" -C "$dest"
+                          executable="$dest/Diagnostic-Hub-linux-x64/AppRun";;
+                      linux-appimage)
+                          asset="$PWD/release/Diagnostic-Hub-linux-x64.AppImage"
+                          chmod 0700 "$asset"
+                          executable="$asset";;
+                      win32-x64)
+                          physical=$(node -e 'const f=require("node:fs"),p=require("node:path");console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,"hub-native-"))))')
+                          export TEMP="$physical" TMP="$physical" TMPDIR="$physical"
+                          asset=$(cygpath -w "$PWD/release/Diagnostic-Hub.exe")
+                          executable="$asset";;
+                      darwin-arm64|darwin-x64)
+                          asset="$PWD/release/Diagnostic-Hub-macos-${HUB_SCOPE#darwin-}.zip"
+                          executable="${HUB_TEST_EXECUTABLE:?}"
+                          test -f "$executable"
+                          export HUB_MACOS_SAMPLER="$RUNNER_TEMP/hub-process-table"
+                          xcrun clang -Wall -Wextra -Werror -O2 scripts/ci/shipping-macos-processes.c -o "$HUB_MACOS_SAMPLER";;
+                      chromium|firefox|webkit|gateway)
+                          asset="$PWD/release/Diagnostic-Hub-Web-0.6.0.zip"
+                          HUB_STOCK_GATEWAY_ARCHIVE="$PWD/release/Diagnostic-Hub-Gateway-0.6.0.tar.gz"
+                          HUB_STOCK_GATEWAY_SHA256=$(check_lab_file "$HUB_STOCK_GATEWAY_ARCHIVE")
+                          HUB_STOCK_GATEWAY_ROOT=$(mktemp -d "$RUNNER_TEMP/shipping-gateway.XXXXXXXX")
+                          HUB_STOCK_GATEWAY_CERT_ROOT=$(mktemp -d "$RUNNER_TEMP/hub-tls.XXXXXXXX")
+                          tar -xzf "$HUB_STOCK_GATEWAY_ARCHIVE" -C "$HUB_STOCK_GATEWAY_ROOT"
+                          (cd "$HUB_STOCK_GATEWAY_ROOT" && npm ci --omit=optional --ignore-scripts --no-audit --no-fund &&
+                              node "$GITHUB_WORKSPACE/scripts/verify-shipping-ssh2.cjs")
+                          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+                              -addext subjectAltName=IP:127.0.0.1 -keyout "$HUB_STOCK_GATEWAY_CERT_ROOT/key.pem" \
+                              -out "$HUB_STOCK_GATEWAY_CERT_ROOT/cert.pem" 2>/dev/null;;
+                      *) exit 2;;
+                  esac
+                  export HUB_STAGED_SHA256
+                  HUB_STAGED_SHA256=$(check_lab_file "$asset")
+                  mkdir -p validation/shipping
+                  if [ "$RUNNER_OS" = Linux ]; then
+                      test -n "$DISPLAY"
+                      fluxbox >"$RUNNER_TEMP/fluxbox.log" 2>&1 &
+                      wm=$!
+                      trap 'kill "$wm" 2>/dev/null || true; wait "$wm" || true' EXIT
+                  fi
+                  node --import tsx tests/check-shipping-sampler.mts
+                  if [ "$HUB_GC" = forced ]; then
+                      node --expose-gc --import tsx validation/resident-run.mts "$asset" "$executable"
+                  else
+                      node --import tsx validation/resident-run.mts "$asset" "$executable"
+                  fi
+
+                  SHRESEARCH
+                  bash validation/resident-run.sh
+                  git diff --exit-code HEAD
+              timeout-minutes: 145
+            - uses: actions/upload-artifact@v4
+              if: always()
+              with:
+                  name: footprint-darwin-arm64-${{ matrix.gc }}
+                  path: validation/resident/
+                  if-no-files-found: warn
+                  retention-days: 14
