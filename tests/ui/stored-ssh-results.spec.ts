@@ -1,6 +1,25 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import fs from 'node:fs/promises';
 import { gatewayFixture } from '../fixtures/gateway';
+
+async function connectAutomation(page: Page, gateway: Awaited<ReturnType<typeof gatewayFixture>>) {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Connect device', exact: true }).click();
+    const modal = page.getByRole('dialog');
+    await modal.getByLabel('Gateway HTTPS address').fill(gateway.url);
+    await modal.getByLabel('Gateway access token').fill(gateway.token);
+    await modal.getByLabel('Hostname or IP address').fill(gateway.options.host);
+    await modal.getByLabel('Port', { exact: true }).fill(String(gateway.options.port));
+    await modal.getByLabel('SSH username').fill(gateway.options.username);
+    await modal.getByLabel('Password', { exact: true }).fill(gateway.options.password);
+    await modal.getByRole('button', { name: 'Read fingerprint' }).click();
+    await expect(modal.locator('.fingerprint-panel code')).toHaveText(gateway.pinned);
+    await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
+    await modal.getByRole('button', { name: 'Connect via SSH' }).click();
+    await expect(modal).not.toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Automation', exact: true }).click();
+    return page.getByRole('region', { name: 'Automation', exact: true });
+}
 
 test('actual gateway SSH flow stores complete output, searches/exports beyond preview, survives reload and clears explicitly', async ({
     page,
@@ -30,22 +49,7 @@ test('actual gateway SSH flow stores complete output, searches/exports beyond pr
         },
     });
     try {
-        await page.goto('/');
-        await page.getByRole('button', { name: 'Connect device', exact: true }).click();
-        const modal = page.getByRole('dialog');
-        await modal.getByLabel('Gateway HTTPS address').fill(gateway.url);
-        await modal.getByLabel('Gateway access token').fill(gateway.token);
-        await modal.getByLabel('Hostname or IP address').fill(gateway.options.host);
-        await modal.getByLabel('Port', { exact: true }).fill(String(gateway.options.port));
-        await modal.getByLabel('SSH username').fill(gateway.options.username);
-        await modal.getByLabel('Password', { exact: true }).fill(gateway.options.password);
-        await modal.getByRole('button', { name: 'Read fingerprint' }).click();
-        await expect(modal.locator('.fingerprint-panel code')).toHaveText(gateway.pinned);
-        await modal.getByLabel('I verified this fingerprint with a trusted source.').check();
-        await modal.getByRole('button', { name: 'Connect via SSH' }).click();
-        await expect(modal).not.toBeVisible({ timeout: 20000 });
-        await page.getByRole('button', { name: 'Automation', exact: true }).click();
-        let flow = page.getByRole('region', { name: 'Automation', exact: true });
+        let flow = await connectAutomation(page, gateway);
         const stage = (name: string) =>
             flow
                 .getByRole('navigation', { name: 'Automation setup steps' })
@@ -93,6 +97,51 @@ test('actual gateway SSH flow stores complete output, searches/exports beyond pr
             .getByRole('button', { name: 'Delete all stored SSH captures', exact: true })
             .click();
         await expect(flow.locator('tbody tr')).toHaveCount(0);
+    } finally {
+        await gateway.close();
+    }
+});
+
+test('stored SSH signal and termination details survive a reload without running the next step', async ({
+    page,
+}) => {
+    const commands: string[] = [];
+    const gateway = await gatewayFixture(undefined, {
+        exec(command, channel) {
+            if (!command.startsWith('fixture-ui-signal')) return false;
+            commands.push(command);
+            channel.on('error', () => {});
+            channel.on('end', () => channel.close());
+            channel.resume();
+            channel.write('remote command stopped');
+            channel.exit('TERM', false, 'terminated <by peer>');
+            channel.end();
+            return true;
+        },
+    });
+    try {
+        const flow = await connectAutomation(page, gateway);
+        const setup = flow.getByRole('navigation', { name: 'Automation setup steps' });
+        await setup.getByRole('button', { name: /Commands/ }).click();
+        await flow.getByLabel('Command 1 script').fill('fixture-ui-signal');
+        await flow.getByRole('button', { name: 'Add command', exact: true }).click();
+        await flow.getByLabel('Command 2 script').fill('fixture-ui-signal next');
+        await setup.getByRole('button', { name: /Review/ }).click();
+        await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+        await expect(flow.locator('.automation-state')).toContainText(
+            'Command ended with signalled',
+        );
+        const row = flow.locator('tbody tr');
+        const signal = row.getByText('Signal SIGTERM', { exact: true });
+        await expect(signal).toBeVisible();
+        await page.reload();
+        await page.getByRole('button', { name: 'Automation', exact: true }).click();
+        await expect(row).toHaveCount(1);
+        await expect(row).toContainText('Command: signalled · exit: unavailable');
+        await signal.click();
+        await expect(row.getByText('No core dump reported', { exact: true })).toBeVisible();
+        await expect(row.getByText('terminated <by peer>', { exact: true })).toBeVisible();
+        expect(commands).toEqual(['fixture-ui-signal']);
     } finally {
         await gateway.close();
     }

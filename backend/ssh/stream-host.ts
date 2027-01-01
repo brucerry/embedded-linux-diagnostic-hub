@@ -71,9 +71,14 @@ export class SshStreamHost {
             ? owner.request.connection
             : undefined;
     }
+    // Fence starts based on capabilities obtained before sleep. The same renderer
+    // still owns any delivery, its durable ACK and the final retirement receipt.
+    invalidateStarts() {
+        this.epoch = randomBytes(16).toString('hex');
+    }
     /** A verified socket close is not navigation, explicit disconnect, or renderer abandonment. */
     transportLost(connection: string) {
-        this.epoch = randomBytes(16).toString('hex');
+        this.invalidateStarts();
         this.finalizedOwner = undefined;
         const owner = this.state;
         if (!owner || owner.request.connection !== connection || owner.linkLossRetirement) return;
@@ -85,7 +90,7 @@ export class SshStreamHost {
         owner.linkLossRetirement.unref();
     }
     clear() {
-        this.epoch = randomBytes(16).toString('hex');
+        this.invalidateStarts();
         this.finalizedOwner = undefined;
         const s = this.state;
         if (!s) return;

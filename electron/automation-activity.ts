@@ -28,6 +28,9 @@ export class AutomationActivity {
         this.clear();
         if (active) this.notify(reason);
     }
+    get sleeping() {
+        return this.suspended;
+    }
     suspend() {
         this.suspended = true;
         this.interrupt('System slept. Arm explicitly to resume.');

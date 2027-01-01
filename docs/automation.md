@@ -49,6 +49,7 @@ SSH offers two execution modes:
   that script, but it does not change the working directory of a later step. An ordinary nonzero
   exit retains the deliberate continue policy. Signalled termination or close without a genuine exit
   status pauses later steps and repetition, retaining available signal/core-dump/message evidence.
+  In Stored SSH results, expand the signal name to see the core dump status and termination message.
   Optional **Capture device time** records a real sourced sample, not relabeled local time.
 - **Persistent console** owns one interactive shell across the flow's steps and repetitions, so
   shell state such as a changed working directory can persist. Choose initial shell-prompt and

@@ -146,6 +146,92 @@ test('production SSH stream stores exact output beyond caps, then holds host own
     assert.equal(ssh.isConnected, true);
 });
 
+for (const holdFlush of [false, true]) {
+    test(
+        'suspend stops SSH without losing the pending ' + (holdFlush ? 'durable ACK' : 'read'),
+        { timeout: 15000 },
+        async (t) => {
+            const flush = consoleTestGate(t);
+            const { model, ssh, trace } = await fixture(t);
+            const before = (await ssh.automationStream({
+                protocol: 1,
+                action: 'capabilities',
+            })) as { epoch: string };
+            const request = {
+                id: 'suspend-owned-0001',
+                connection: ssh.automationConnection,
+                command: holdFlush ? 'pwd' : 'fixture-stall',
+                timeoutMs: 10000,
+            };
+            let flushing = false,
+                acknowledgements = 0;
+            const client = new SshStreamClient(async (input) => {
+                const result = await ssh.automationStream(input);
+                if (input.action === 'ack') acknowledgements++;
+                return result;
+            }, 'local-client');
+            const received: Buffer[] = [];
+            // No renderer cancellation yet. Power management must stop the producer on its own.
+            const pending = client.execute(
+                request,
+                {
+                    async append(bytes) {
+                        received.push(Buffer.from(bytes));
+                    },
+                    async flush() {
+                        flushing = true;
+                        await flush.promise;
+                    },
+                    rejectObservation() {
+                        assert.fail('Owned observation must still be deliverable');
+                    },
+                },
+                new AbortController().signal,
+            );
+            // Attach rejection handling immediately, even on an early assertion failure.
+            void pending.catch(() => {});
+            await until(() =>
+                holdFlush
+                    ? flushing
+                    : model.state.activeExecs === 1 && ssh.ownershipSnapshot.streams.readers === 1,
+            );
+            ssh.suspendAutomation();
+            await until(() => model.state.activeExecs === 0);
+            assert.deepEqual(model.state.execs, [request.command]);
+            assert.equal(ssh.ownershipSnapshot.streams.currentStates, 1);
+            assert.equal(ssh.ownershipSnapshot.streams.pendingAcks, holdFlush ? 1 : 0);
+            assert.equal(acknowledgements, 0);
+            await assert.rejects(
+                ssh.automationStream({
+                    protocol: 1,
+                    action: 'start',
+                    epoch: before.epoch,
+                    request,
+                }),
+                /generation changed/,
+            );
+            await assert.rejects(
+                ssh.runAutomation({ ...request, id: 'suspend-owned-0002', command: 'pwd' }),
+                /finish/,
+            );
+            flush.resolve();
+            assert.equal((await pending).completion, 'cancelled');
+            assert.equal(Buffer.concat(received).toString(), holdFlush ? '/root\r\n' : '');
+            assert.equal(acknowledgements, holdFlush ? 1 : 0);
+            assert.equal(ssh.ownershipSnapshot.independentExecution, 1);
+            await client.finalize();
+            observeReleased(ssh, trace, model.state.activeExecs);
+            assert.equal(ssh.ownershipSnapshot.independentExecution, 0);
+            assert.equal(
+                (await ssh.runAutomation({ ...request, id: 'suspend-owned-0003', command: 'pwd' }))
+                    .stdout,
+                '/root\r\n',
+            );
+            assert.deepEqual(model.state.execs, [request.command, 'pwd']);
+        },
+    );
+}
+
 test('production credit is sent only after durable sink flush; malformed owner/duplicate credits refuse', async (t) => {
     const { promise: gate, resolve: release } = consoleTestGate(t);
     const { ssh } = await fixture(t);

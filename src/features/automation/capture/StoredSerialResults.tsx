@@ -456,6 +456,25 @@ export default function StoredSerialResults(props: Props) {
                                             Command: {captureCompletion(o)} · exit:{' '}
                                             {o?.exitCode ?? 'unavailable'}
                                         </p>
+                                        {o?.termination && (
+                                            <details>
+                                                <summary>Signal {o.termination.signal}</summary>
+                                                <p>
+                                                    {o.termination.coreDumped === null
+                                                        ? 'Core dump status unavailable'
+                                                        : o.termination.coreDumped
+                                                          ? 'Core dump reported'
+                                                          : 'No core dump reported'}
+                                                </p>
+                                                <pre>
+                                                    {o.termination.message ??
+                                                        'No termination message reported'}
+                                                </pre>
+                                                {o.termination.truncated && (
+                                                    <p>Termination evidence truncated</p>
+                                                )}
+                                            </details>
+                                        )}
                                         {o && (
                                             <p>
                                                 Host completed: {o.completedAt} · host capture

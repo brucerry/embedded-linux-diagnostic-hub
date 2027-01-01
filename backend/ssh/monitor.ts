@@ -46,6 +46,9 @@ export class DeviceMonitor {
     joinCleanup() {
         return this.session.joinAutomationCleanup();
     }
+    suspendAutomation() {
+        this.session.suspendAutomation();
+    }
     clearAutomationStream() {
         this.session.clearAutomationStream();
     }

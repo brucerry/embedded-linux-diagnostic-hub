@@ -51,15 +51,24 @@ async function main() {
             args: ['.', '--user-data-dir=' + temporary],
             env,
         });
-        await app.evaluate(({ session }, savePath) => {
-            (globalThis as unknown as { automationSavePath: string }).automationSavePath = savePath;
-            session.defaultSession.on('will-download', (_event, item) =>
-                item.setSavePath(
-                    (globalThis as unknown as { automationSavePath: string }).automationSavePath,
-                ),
-            );
+        await app.evaluate(({ dialog }, savePath) => {
+            const state = globalThis as unknown as { automationSavePath: string };
+            state.automationSavePath = savePath;
+            dialog.showSaveDialog = async (
+                _parent: unknown,
+                options?: Electron.SaveDialogOptions,
+            ) => {
+                if (
+                    options?.title !== 'Export stored command captures' ||
+                    options.defaultPath !== 'automation-results.json'
+                ) {
+                    throw Error('Unexpected native save dialog');
+                }
+                return { canceled: false, filePath: state.automationSavePath };
+            };
         }, output);
         const page = await app.firstWindow();
+        page.setDefaultTimeout(15000);
         await expect(page.getByRole('heading', { name: 'Device overview' })).toBeVisible();
         await page.getByRole('button', { name: 'Connect device', exact: true }).first().click();
         const modal = page.getByRole('dialog', { name: 'Connect a Linux device' });
@@ -85,7 +94,9 @@ async function main() {
             .getByRole('button', { name: /Review/ })
             .click();
         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
-        await expect(flow.getByRole('status')).toContainText('Flow finished');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText(
+            'Flow finished',
+        );
         await expect(flow.locator('tbody')).toContainText('Native isolated capture €');
         await expect(flow.locator('tbody')).toContainText('7');
         const token = await page.evaluate(() => window.diagnosticHub!.automationConnection!());
@@ -95,17 +106,36 @@ async function main() {
         await expect
             .poll(async () => {
                 try {
-                    return JSON.parse(await readFile(output, 'utf8')).records.length;
+                    return JSON.parse(await readFile(output, 'utf8')).captures.length;
                 } catch {
                     return 0;
                 }
             })
             .toBe(1);
         const json = JSON.parse(await readFile(output, 'utf8'));
-        assert.equal(json.records[0].exitCode, 7);
-        assert.equal(json.records[0].execution.timeoutSeconds, 60);
-        assert.equal(json.records[0].command, commands[0]);
-        assert.equal(json.records[0].stdout, 'Native isolated capture €');
+        assert.equal(json.schemaVersion, 3);
+        assert.equal(json.summary.complete, 1);
+        assert.equal(json.summary.incomplete, 0);
+        const entry = json.captures[0];
+        assert.equal(entry.schemaVersion, 3);
+        assert.equal(entry.capture.state, 'complete');
+        assert.equal(entry.outcome.exitCode, 7);
+        assert.equal(entry.outcome.execution.timeoutSeconds, 60);
+        assert.equal(entry.capture.header.execution.timeoutMs, 60000);
+        assert.equal(entry.capture.header.command, commands[0]);
+        const text = (stream: string) =>
+            Buffer.concat(
+                entry.rawObservations
+                    .filter((o: { stream: string }) => o.stream === stream)
+                    .map((o: { base64: string }) => Buffer.from(o.base64, 'base64')),
+            ).toString('utf8');
+        assert.equal(text('stdout'), 'Native isolated capture €');
+        assert.equal(text('stderr'), 'Synthetic nonzero exit');
+        assert.equal(
+            entry.capture.committedBytes,
+            Buffer.byteLength(text('stdout') + text('stderr')),
+        );
+        assert.equal(json.summary.verifiedCommittedBytes, entry.capture.committedBytes);
         assert.equal(calls, 1);
         assert.ok(!JSON.stringify(json).includes(fixture.options.password));
         assert.ok(!JSON.stringify(json).includes(token));
@@ -136,21 +166,41 @@ async function main() {
             .getByRole('button', { name: /Review/ })
             .click();
         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
-        await expect(flow.getByRole('status')).toContainText('Command ended with signalled');
-        await expect(flow.locator('tbody tr').last()).toContainText('SIGTERM');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText(
+            'Command ended with signalled',
+        );
+        const signalRow = flow
+            .locator('tbody tr')
+            .filter({ hasText: 'fixture automation native signal' });
+        await expect(signalRow).toContainText('signalled');
+        const signalDetails = signalRow.getByText('Signal SIGTERM', { exact: true });
+        await expect(signalDetails).toBeVisible();
+        await signalDetails.click();
+        await expect(signalRow.getByText('No core dump reported', { exact: true })).toBeVisible();
+        await expect(signalRow.getByText('terminated', { exact: true })).toBeVisible();
         assert.equal(calls, 2);
         assert.equal(commands.includes('fixture automation native must-not-run'), false);
         await flow.getByRole('button', { name: 'Download QA results' }).click();
         await expect
             .poll(async () => {
                 try {
-                    return JSON.parse(await readFile(signalOutput, 'utf8')).records.length;
+                    return JSON.parse(await readFile(signalOutput, 'utf8')).captures.length;
                 } catch {
                     return 0;
                 }
             })
             .toBe(2);
-        const signalled = JSON.parse(await readFile(signalOutput, 'utf8')).records[1];
+        const signalReport = JSON.parse(await readFile(signalOutput, 'utf8'));
+        assert.equal(signalReport.schemaVersion, 3);
+        assert.equal(signalReport.summary.captures, 2);
+        assert.ok(!JSON.stringify(signalReport).includes(fixture.options.password));
+        assert.ok(!JSON.stringify(signalReport).includes(token));
+        const signalEntries = signalReport.captures.filter(
+            (s: { capture: { header: { command: string } } }) =>
+                s.capture.header.command === commands[1],
+        );
+        assert.equal(signalEntries.length, 1);
+        const signalled = signalEntries[0].outcome;
         assert.equal(signalled.completion, 'signalled');
         assert.equal(signalled.exitCode, null);
         assert.deepEqual(signalled.termination, {
@@ -176,7 +226,7 @@ async function main() {
         await stages.getByRole('button', { name: /Review/ }).click();
         const beforeScheduled = calls;
         await flow.getByRole('button', { name: 'Run once at scheduled time', exact: true }).click();
-        await expect(flow.getByRole('status')).toContainText('Armed start');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText('Armed start');
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].minimize());
         await expect
             .poll(() =>
@@ -188,7 +238,9 @@ async function main() {
         const minimizedDocumentHidden = await page.evaluate(() => document.hidden);
         await expect.poll(() => calls, { timeout: 15000 }).toBe(beforeScheduled + 1);
         assert.ok(commandTimes.at(-1)! >= scheduled, 'scheduled command cannot execute early');
-        await expect(flow.getByRole('status')).toContainText('Flow finished');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText(
+            'Flow finished',
+        );
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
         await stages.getByRole('button', { name: /Timing/ }).click();
         await flow.getByLabel('Run mode', { exact: true }).selectOption('immediate');
@@ -205,7 +257,7 @@ async function main() {
         await expect.poll(() => calls, { timeout: 10000 }).toBeGreaterThanOrEqual(beforeRepeat + 4);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
         await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
-        await expect(flow.getByRole('status')).toContainText('cancelled');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText('cancelled');
         const afterRepeat = calls;
         await new Promise((resolve) => setTimeout(resolve, 1300));
         assert.equal(calls, afterRepeat, 'cancel prevents later repeated commands');
@@ -234,7 +286,7 @@ async function main() {
             button.click();
         });
         await expect.poll(() => cancelledChannels).toBe(1);
-        await expect(flow.getByRole('status')).toContainText('cancelled');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText('cancelled');
         assert.equal(activeChannels, 0);
         assert.equal(maximumActiveChannels, 1);
         await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
@@ -242,14 +294,38 @@ async function main() {
         await expect.poll(() => activeChannels).toBe(1);
         await app.evaluate(({ powerMonitor }) => {
             powerMonitor.emit('suspend');
+        });
+        await expect(
+            page.evaluate(() =>
+                window.diagnosticHub!.automationStream!({ protocol: 1, action: 'capabilities' }),
+            ),
+        ).rejects.toThrow('paused during sleep');
+        await app.evaluate(({ powerMonitor }) => {
             powerMonitor.emit('resume');
         });
-        await expect(flow.getByRole('status')).toContainText('System slept');
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText(
+            'System slept',
+        );
         await expect.poll(() => activeChannels).toBe(0);
         const afterSuspend = calls;
         await new Promise((resolve) => setTimeout(resolve, 1000));
         assert.equal(calls, afterSuspend, 'power resume cannot rearm automatically');
+        assert.equal(cancelledChannels, 2);
+        await stages.getByRole('button', { name: /Commands/ }).click();
+        await flow.getByLabel('Command 1 script').fill('fixture automation native after sleep');
+        await stages.getByRole('button', { name: /Review/ }).click();
+        await flow.getByRole('button', { name: 'Run once', exact: true }).click();
+        await expect(flow.locator('.automation-state[role="status"]')).toContainText(
+            'Flow finished',
+        );
+        assert.equal(calls, afterSuspend + 1);
+        assert.equal(commands.at(-1), 'fixture automation native after sleep');
+        assert.equal(activeChannels, 0);
         const proof = {
+            nativeExportSchema: json.schemaVersion,
+            signalVisible: true,
+            startBlockedDuringSleep: true,
+            explicitRearmAfterResume: true,
             electron: '44.5.1',
             chromiumSandbox: true,
             realTrustedIPC: true,
