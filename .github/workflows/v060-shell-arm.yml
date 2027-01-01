@@ -1,0 +1,130 @@
+name: Trace desktop disconnects before and after rearm on macOS
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-shellpairs-d3c5a45
+permissions:
+    contents: read
+env:
+    CANDIDATE: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+jobs:
+    loopback:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: macos-15
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  ref: d3c5a4510aab3dc3abac1ecf6714d1a294ecd6c3
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Check source identity and exact dependencies
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$CANDIDATE"
+                  test "$(git rev-parse 'HEAD^{tree}')" = '99442ff91e1052106948aff0f6ae7efc9fdb31fe'
+                  test "$(node -p process.arch)" = arm64
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+            - name:
+                  Check real diagnostics, clock, PTY, stream interruptions and desktop reconnects on
+                  the loopback device
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  export PAIRS=32
+                  node --import tsx --input-type=module - <<'TEST'
+                  import assert from 'node:assert/strict';
+                  import { randomUUID } from 'node:crypto';
+                  import { setTimeout as delay } from 'node:timers/promises';
+                  import { DeviceMonitor } from './backend/ssh/monitor.ts';
+                  import { DesktopConnectionAttempts } from './electron/connection-attempts.ts';
+                  import { SshStreamClient } from './src/features/automation/capture/ssh-stream-client.ts';
+                  import { shippingTarget } from './tests/fixtures/shipping-target.ts';
+                  const target=await shippingTarget();
+                  const limit=Number(process.env.PAIRS||60);
+                  const uid=()=>randomUUID().replaceAll('-','');
+                  let maxTime=0;
+                  const deadline=async (fn,name)=>{
+                    const now=Date.now();
+                    while(!fn()){
+                      if(Date.now()-now>=10000)throw Error('Timeout at '+name);
+                      await delay(3);
+                    }
+                    if(name==='zero')maxTime=Math.max(maxTime,Date.now()-now);
+                  }
+                  const zero=()=>deadline(()=>Object.values(target.snapshot().owners).every(v=>v===0),'zero');
+                  try {
+                   for(let i=1;i<=limit;i++){
+                     const monitor=new DeviceMonitor();
+                     const attempts=new DesktopConnectionAttempts(monitor);
+                     const connect=async()=>{await attempts.connect(uid(),signal=>monitor.configure(target.options,async key=>key===target.pinned,undefined,signal));const id=uid();
+                     let opened=0, data=0;
+                     const [snapshot]=await Promise.all([monitor.collect(), monitor.openTerminal({id,cols:100,rows:32},event=>{
+                         if(event.type==='state'&&event.state==='open')opened++;
+                         if(event.type==='data'){
+                           data+=Buffer.from(event.data,'base64').byteLength;
+                           monitor.getTerminal(id).acknowledge(event.sequence);
+                         }
+                     })]);
+                     await monitor.readClock();
+                     await deadline(()=>opened===1 && data>0,'shell');
+                     assert.equal(target.snapshot().owners.clients,1);
+                     assert.equal(snapshot.results.length,36);
+                     assert.ok(target.snapshot().totals.openedChannels>=36);
+                     return monitor.automationConnection;};
+                     const generation=await connect();
+                     const launch=async (lost)=>{
+                       const command=lost?'native-ssh-ui-client-loss':'native-ssh-ui-client-rearm';
+                       const stream=new SshStreamClient(r=>monitor.automationStream(r),'local-client');
+                       const bytes=[];
+                       await target.control({action:'program',program:{command,stdoutBytes:lost?128:64,stderrBytes:lost?0:32,delayMs:1,chunkBytes:16384,stall:true}});
+                       const read=stream.execute({id:uid(),connection:monitor.automationConnection,command,timeoutMs:60000},{append:async b=>bytes.push(...b),flush:async()=>{},rejectObservation:()=>{}},new AbortController().signal);
+                       void read.catch(()=>{});
+                       await deadline(()=>target.snapshot().owners.outputGates===1,'gate');
+                       if(lost) {
+                         if (i%4===0) await delay(25);
+                         monitor.clearAutomationStream();
+                         await attempts.retireRenderer();
+                         await Promise.allSettled([read]);
+                         assert.equal(bytes.length,0);
+                         assert.equal(monitor.automationConnection,'');
+                       } else {
+                         await target.control({action:'release-output'});
+                         const complete=await read;
+                         assert.equal(complete.completion,'exit');
+                         assert.equal(complete.exitCode,0);
+                         assert.deepEqual(bytes,[...Array(64).fill(65),...Array(32).fill(66)]);
+                         await stream.finalize();
+                         await monitor.disconnectDesktop();
+                       }
+                       await zero();
+                       assert.equal(monitor.hasResources,false);
+                       target.quiescent();
+                     };
+                     try {
+                       await launch(true);
+                       assert.notEqual(await connect(),generation);
+                       await launch(false);
+                       if(i%4===0)console.log('closed',i,JSON.stringify(target.snapshot().owners),'max latency',maxTime);
+                     } catch(e) {
+                        const state=target.snapshot();
+                        console.log('failure on',i,e.name,state.owners,JSON.stringify(state.events.slice(-16).map(x=>[x.type,x.channel])));
+                        console.log('owners before shutdown',monitor.hasResources);
+                        throw e;
+                     } finally { monitor.clear();await monitor.joinCleanup(); }
+                   }
+                   const row=target.quiescent();
+                   assert.ok(row.totals.openedChannels>=limit*2*55);assert.equal(row.totals.openedChannels,row.totals.closedChannels);
+                   console.log('summary',JSON.stringify(row),maxTime);
+                  } finally { await target.close(); }
+                  TEST
+                  git diff HEAD --exit-code
