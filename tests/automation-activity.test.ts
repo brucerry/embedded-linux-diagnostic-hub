@@ -16,12 +16,15 @@ test('background lease fences ownership, suspend and update without making minim
     assert.throws(() => activity.acquire(), /already owns/);
     activity.release('stale');
     assert.deepEqual(throttle, [false]);
+    assert.equal(activity.sleeping, false);
     activity.suspend();
+    assert.equal(activity.sleeping, true);
     assert.equal(notices.length, 1);
     assert.match(notices[0], /slept/);
     assert.deepEqual(throttle, [false, true]);
     assert.throws(() => activity.acquire(), /sleep/);
     activity.resume();
+    assert.equal(activity.sleeping, false);
     const second = activity.acquire();
     activity.release(first);
     assert.equal(throttle.at(-1), false);

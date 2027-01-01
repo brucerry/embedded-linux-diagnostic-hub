@@ -110,6 +110,15 @@ export class SshSession {
     automationStream(input: unknown, source: 'local-client' | 'gateway' = 'local-client') {
         return this.streams.dispatch(input, source);
     }
+    suspendAutomation() {
+        // Stop the command immediately, even if the renderer has already frozen.
+        // Do not abandon its stream. A late flush, read or finalize still has to
+        // settle against the original owner before another command can run.
+        this.streams.invalidateStarts();
+        if (!this.streams.transportLossPending) this.automation?.controller.abort();
+        this.consoleHost?.invalidate();
+        this.consoleOwner?.controller.abort();
+    }
     clearAutomationStream() {
         this.streams.clear();
         this.consoleHost?.invalidate();

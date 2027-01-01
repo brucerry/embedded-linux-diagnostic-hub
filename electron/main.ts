@@ -543,7 +543,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         registerHandler('hub:automation-activity-release', (id) => activity!.release(id));
         powerMonitor.on('suspend', () => {
             activity!.suspend();
-            if (quit.phase === 'idle') ssh.clearAutomationStream();
+            if (quit.phase === 'idle') ssh.suspendAutomation();
         });
         powerMonitor.on('resume', () => activity!.resume());
         const retireRendererConnection = () => {
@@ -683,6 +683,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
         );
         registerHandler('hub:terminal-close', (id) => ssh.getTerminal(id).close());
         registerHandler('hub:automation-run', (request) => {
+            if (activity!.sleeping) throw Error('Automation is paused during sleep.');
             if (update.active || updateOwnership.active || connectionAttempts.busy)
                 throw Error('Automation is paused for the connection or update.');
             return ssh.runAutomation(request as import('../shared/automation').AutomationRequest);
@@ -691,6 +692,11 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             'hub:automation-stream',
             (request) => {
                 const checked = streamRequest(request);
+                if (
+                    activity!.sleeping &&
+                    (checked.action === 'start' || checked.action === 'capabilities')
+                )
+                    throw Error('Automation is paused during sleep.');
                 if (
                     checked.action === 'start' &&
                     (connectionAttempts.busy || update.active || updateOwnership.active)
@@ -704,6 +710,8 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             'hub:automation-console',
             (request) => {
                 const checked = consoleRpcRequest(request);
+                if (activity!.sleeping && ['open', 'step'].includes(checked.action))
+                    throw Error('Automation is paused during sleep.');
                 if (
                     ['open', 'step'].includes(checked.action) &&
                     (connectionAttempts.busy || update.active || updateOwnership.active)

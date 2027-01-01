@@ -17,7 +17,7 @@ function classifier() {
     const source = readFileSync('backend/ssh/session.ts', 'utf8');
     assert.equal(
         hash(source),
-        '7e7d07d29e54a3a1333e576ee4503cb3097a606a3a0304e032215d2743a96565',
+        '76b89ccad3550c5c3fe30190e01fc25c0d24d56dcd9dc7f0a7d80145fd8c2f34',
         'Wrong SSH source before projection',
     );
     const tree = ts.createSourceFile('session.ts', source, ts.ScriptTarget.Latest, true);
@@ -255,7 +255,7 @@ test('unsupported asynchronous factory retains both the returned promise and its
 test('fixture and pure projection bind the exact reviewed source and retained SSH2 public API', () => {
     const pins = {
         'backend/ssh/session.ts':
-            '7e7d07d29e54a3a1333e576ee4503cb3097a606a3a0304e032215d2743a96565',
+            '76b89ccad3550c5c3fe30190e01fc25c0d24d56dcd9dc7f0a7d80145fd8c2f34',
         'backend/ssh/network.ts':
             'ece263fbe5683acf7f31eeefc76b57a278c7ef4c2d637c8ecdf7937e55eaea39',
         'shared/diagnostics/probes.ts':

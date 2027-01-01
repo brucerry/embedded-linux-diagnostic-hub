@@ -25,7 +25,14 @@ test(
     'production independent stdout/stderr stream retains more than 32 MiB exactly with bounded credit',
     { timeout: 120000 },
     async (t) => {
+        // ssh2's test server shares a single channel window between stdout and stderr.
+        // Limit the combined lead below a window refill, as in the SSH memory fixture.
+        // A local write callback alone doesn't mean the receiver has stored any bytes.
+        const creditBytes = 768 * 1024;
+        let wake: (() => void) | undefined;
         let active = 0,
+            acknowledged = 0,
+            peakLead = 0,
             serverWrites = 0,
             serverBytes = 0,
             clientBytes = 0,
@@ -34,12 +41,24 @@ test(
             exec: (command, channel) => {
                 if (command !== 'fixture-duplex') return false;
                 active++;
-                channel.on('close', () => active--);
+                let closed = false;
+                channel.once('close', () => {
+                    closed = true;
+                    active--;
+                    wake?.();
+                });
                 channel.on('error', () => {});
                 channel.on('end', () => channel.close());
                 channel.resume();
                 const write = async (stream: NodeJS.WritableStream, bytes: Buffer) => {
-                    if (channel.destroyed) return false;
+                    while (!closed && serverBytes + bytes.length - acknowledged > creditBytes) {
+                        await new Promise<void>((resolve) => {
+                            wake = resolve;
+                        });
+                        wake = undefined;
+                    }
+                    if (closed || channel.destroyed) return false;
+                    peakLead = Math.max(peakLead, serverBytes + bytes.length - acknowledged);
                     return new Promise<boolean>((resolve) => {
                         let settled = false;
                         const done = (ok: boolean) => {
@@ -68,7 +87,7 @@ test(
                         if (!(await write(channel.stderr, Buffer.alloc(16384, (i + 73) % 251))))
                             break;
                     }
-                    if (!channel.destroyed) {
+                    if (!closed && !channel.destroyed) {
                         channel.exit(0);
                         channel.end();
                     }
@@ -81,12 +100,16 @@ test(
             profile = await fs.mkdtemp(path.join(temp, 'hub-production-duplex-'));
         const store = await NativeCaptureStore.open(profile, { profileOwned: true });
         try {
-            await ssh.connect(server.options, async () => true);
+            await ssh.connect(server.options, async (key) => key === server.pinned);
             const client = new SshStreamClient(async (input) => {
                 const event = await ssh.automationStream(input);
                 if ((event as { type?: unknown }).type === 'data') {
                     clientBytes += Number((event as { totalBytes: number }).totalBytes);
                     observations++;
+                } else if (input.action === 'ack') {
+                    // The client acknowledges one observation at a time after sink.flush().
+                    acknowledged = clientBytes;
+                    wake?.();
                 }
                 return event;
             }, 'local-client');
@@ -111,12 +134,18 @@ test(
                     serverWrites,
                     serverBytes,
                     clientBytes,
+                    acknowledged,
+                    peakLead,
                     observations,
                     stored: result.stored.committedBytes,
                     completion: result.completion,
                 }),
             );
             assert.equal(result.completion, 'exit');
+            assert.equal(serverWrites, 2050);
+            assert.equal(serverBytes, 33587200);
+            assert.equal(acknowledged, serverBytes);
+            assert.ok(peakLead > 0 && peakLead <= creditBytes);
             assert.equal(result.stored.committedBytes, 33587200);
             assert.equal(result.stored.state, 'complete');
             const actual = {
