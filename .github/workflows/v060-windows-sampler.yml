@@ -1,0 +1,71 @@
+name: Verify cold Windows process sampling on isolated hosts
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-processcheck-a842284
+permissions:
+    contents: read
+jobs:
+    observe:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        strategy:
+            fail-fast: false
+            max-parallel: 2
+            matrix:
+                instance:
+                    - 1
+                    - 2
+                    - 3
+                    - 4
+                    - 5
+        timeout-minutes: 8
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  persist-credentials: false
+                  ref: a8422844ddf4aa2108d29d8fcfe0c4fe1ce80bc6
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - name: Verify the exact source and stock dependencies
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "a8422844ddf4aa2108d29d8fcfe0c4fe1ce80bc6"
+                  test -z "$(git status --porcelain)"
+                  npm ci --ignore-scripts --no-fund --no-audit
+                  node scripts/verify-shipping-ssh2.cjs
+            - name: Observe the unmodified cold Windows sampler before any application starts
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  physical=$(node -e 'const f=require("node:fs"),p=require("node:path");console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,"hub-native-"))))')
+                  export TEMP="$physical" TMP="$physical" TMPDIR="$physical"
+                  node --import tsx --input-type=module <<'JS'
+                  import assert from 'node:assert/strict';
+                  const start=performance.now();
+                  await import('./tests/check-shipping-sampler.mts');
+                  const totalMs=Math.ceil(performance.now()-start);
+                  const {processTable}=await import('./tests/fixtures/shipping-processes.mts');
+                  let firstBaseline,firstRead;
+                  const before=performance.now();
+                  const client=await processTable();
+                  try {
+                   firstBaseline=Math.ceil(performance.now()-before);
+                   const t=performance.now();
+                   const rows=await client.read();
+                   firstRead=Math.ceil(performance.now()-t);
+                   const self=rows.filter(r=>r.pid===process.pid);
+                   assert.equal(self.length,1);
+                   assert.equal(self[0].parent,process.ppid);
+                   assert.ok(self[0].rssBytes>0);
+                  } finally {await client.close();}
+                  console.log('Windows sampler timing '+JSON.stringify({totalMs,firstBaseline,firstRead}));
+                  JS
+                  git diff HEAD --exit-code
