@@ -1246,7 +1246,7 @@ const ownerSource = readFileSync(
     new URL('./fixtures/macos-native-owned.ts', import.meta.url),
     'utf8',
 );
-function inertOwnerExports() {
+function inertOwnerExports(now = () => 0) {
     const exports = {};
     const inertFS = { realpathSync: (file) => file };
     const require = (name) => {
@@ -1291,7 +1291,7 @@ function inertOwnerExports() {
         URL,
         Date,
         EventTarget,
-        performance: { now: () => 0 },
+        performance: { now },
         setTimeout,
         clearTimeout,
         WebSocket: class {
@@ -1368,11 +1368,26 @@ function offlineCallback() {
     return javascript;
 }
 
-for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor error']) {
+const navigationRefusals = [
+    'wrong PID',
+    'unpackaged',
+    'ambiguous windows',
+    'crashed renderer',
+    'foreign navigation',
+    'launch deadline',
+];
+for (const scenario of [
+    'normal quit',
+    'foreign entry',
+    'renderer descriptor error',
+    'loading window',
+    ...navigationRefusals,
+]) {
     test(`installer offline owner handles ${scenario}`, async () => {
         const foreignEntry = scenario === 'foreign entry';
         const cleanClose = scenario !== 'renderer descriptor error';
-        const { OwnedDesktop } = inertOwnerExports();
+        let clock = 0;
+        const { OwnedDesktop } = inertOwnerExports(() => clock);
         const bundle = '/mock/Applications/Diagnostic Hub.app';
         const entry = pathToFileURL(
             bundle + '/Contents/Resources/app.asar/dist-electron/main.cjs',
@@ -1388,6 +1403,47 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
         const windowTrace = [];
         let resumes = 0;
         let browserAttached = false;
+        let rendererOpened = false;
+        let probes = 0;
+        let loaded = false;
+        async function navigation(expression) {
+            ++probes;
+            const loading = scenario === 'loading window';
+            const window = {
+                webContents: {
+                    isCrashed: () => scenario === 'crashed renderer',
+                    isDestroyed: () => false,
+                    getURL: () => {
+                        if (scenario === 'foreign navigation') return 'app://other/index.html';
+                        if (loading && probes === 3) return 'about:blank';
+                        return 'app://bundle/index.html';
+                    },
+                    isLoadingMainFrame: () => loading && probes === 4,
+                },
+            };
+            const electron = {
+                app: {
+                    isPackaged: scenario !== 'unpackaged',
+                    isReady: () => !loading || probes > 1,
+                },
+                BrowserWindow: {
+                    getAllWindows: () => {
+                        if (scenario === 'ambiguous windows') return [window, window];
+                        return loading && probes === 2 ? [] : [window];
+                    },
+                },
+            };
+            const value = await vm.runInNewContext(expression, {
+                process: { pid: scenario === 'wrong PID' ? child.pid + 1 : child.pid },
+                require(name) {
+                    assert.equal(name, 'electron');
+                    return electron;
+                },
+            });
+            loaded = value.loaded;
+            if (scenario === 'launch deadline') clock = 30001;
+            return value;
+        }
         const deps = {
             socket(url) {
                 const socket = new EventEmitter();
@@ -1423,7 +1479,7 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
                 socket.send = (data) => {
                     const { id, method, params } = JSON.parse(data);
                     commandTrace.push(method);
-                    queueMicrotask(() => {
+                    queueMicrotask(async () => {
                         let result = {};
                         if (method === 'Debugger.setBreakpointByUrl') {
                             assert.equal(params.url, entry);
@@ -1437,7 +1493,18 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
                             result = { result: { value: { scheduled: true } } };
                         }
                         if (method === 'Runtime.evaluate') {
-                            if (params.expression.includes('app.quit()')) {
+                            if (params.expression.includes('isLoadingMainFrame')) {
+                                assert.equal(resumes, 2);
+                                assert.equal(rendererOpened, false);
+                                assert.equal(params.awaitPromise, true);
+                                try {
+                                    result = {
+                                        result: { value: await navigation(params.expression) },
+                                    };
+                                } catch (error) {
+                                    result = { exceptionDetails: { text: error.message } };
+                                }
+                            } else if (params.expression.includes('app.quit()')) {
                                 shutdownTrace.push('app quit');
                                 result = { result: { value: { scheduled: true } } };
                             } else {
@@ -1498,6 +1565,9 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
                 return socket;
             },
             rendererSocket(url) {
+                assert.equal(loaded, true);
+                assert.equal(rendererOpened, false);
+                rendererOpened = true;
                 return deps.socket(url);
             },
             async connect() {
@@ -1543,8 +1613,25 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
             assert.equal(resumes, 1);
             assert.equal(browserAttached, false);
             assert.ok(!commandTrace.includes('Debugger.evaluateOnCallFrame'));
+        } else if (navigationRefusals.includes(scenario)) {
+            await assert.rejects(desktop.attach());
+            assert.equal(probes, 1);
+            assert.equal(rendererOpened, false);
+            assert.equal(browserAttached, false);
+            assert.equal(desktop.owner.attachReturned, false);
+            assert.equal(desktop.owner.quitIntent, false);
+            if (scenario === 'launch deadline') assert.match(desktop.owner.reason, /deadline/);
+            else if (scenario === 'wrong PID')
+                assert.equal(desktop.owner.reason, 'packaged-navigation-ready-failed');
+            else assert.equal(desktop.owner.reason, 'main-evaluate-exception');
+            await assert.rejects(desktop.attach());
+            assert.equal(probes, 1);
         } else {
             await desktop.attach();
+            assert.equal(probes, scenario === 'loading window' ? 5 : 1);
+            assert.equal(desktop.owner.attachTraffic.navigation.replies, probes);
+            assert.equal(desktop.owner.attachTraffic.offlineHook.replies, 1);
+            assert.equal(desktop.owner.pendingWaits.size, 0);
             assert.deepEqual(commandTrace, [
                 'Runtime.enable',
                 'Debugger.enable',
@@ -1555,6 +1642,7 @@ for (const scenario of ['normal quit', 'foreign entry', 'renderer descriptor err
                 'Debugger.removeBreakpoint',
                 'Debugger.resume',
                 'Debugger.disable',
+                ...Array(probes).fill('Runtime.evaluate'),
             ]);
             assert.equal(desktop.owner.attachReturned, true);
             assert.equal(browserAttached, true);
@@ -1762,6 +1850,7 @@ test('missing legacy API with uncertain normal-quit return remains UNKNOWN and r
                         browser: socket,
                         enable: command,
                         offlineHook: command,
+                        navigation: command,
                         resume: command,
                     },
                 });
@@ -1779,6 +1868,11 @@ test('missing legacy API with uncertain normal-quit return remains UNKNOWN and r
     assert.equal(output.actions.status, 'unknown');
     assert.deepEqual(output.heldState.desktop.pendingPhases, ['transport-close']);
     assert.deepEqual(output.heldState.desktop.attachTraffic.browser, { open: true, close: false });
+    assert.deepEqual(output.heldState.desktop.attachTraffic.navigation, {
+        sent: 1,
+        replies: 1,
+        errors: 0,
+    });
     assert.deepEqual(output.heldState.desktop.attachTraffic.offlineHook, {
         sent: 1,
         replies: 1,

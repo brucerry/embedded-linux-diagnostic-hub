@@ -320,6 +320,7 @@ function publicHostedHoldState(io, actions) {
                       browser: socketCounts(traffic.browser),
                       enable: commandCounts(traffic.enable),
                       offlineHook: commandCounts(traffic.offlineHook),
+                      navigation: commandCounts(traffic.navigation),
                       resume: commandCounts(traffic.resume),
                   },
                   attachReturned: owner.attachReturned,
