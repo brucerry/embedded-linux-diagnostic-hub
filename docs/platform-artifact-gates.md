@@ -15,8 +15,9 @@ and descriptor schema. The Windows packager compares the selected application ag
 `dist-electron/main.cjs` and `dist-electron/preload.cjs` before packaging.
 
 1. Verify the release version. Build the Windows, Linux, Web and Gateway packages. Run the Linux
-   fast gate with the approved repository variables. Build both Mac ZIPs on their native runners and
-   hold them on the new unpublished draft. Mac binary ZIPs stay off Actions artifact storage.
+   fast gate with the signed policy for the exact commit. Build both Mac ZIPs on their native
+   runners and hold them on the new unpublished draft. Mac binary ZIPs stay off Actions artifact
+   storage.
 2. Run the installer workflows and reconstruct four unsigned case reports. An independent reviewer
    checks the raw records and exact archive identities. Only a verified signature allows sealing.
 3. Collect fresh [product measurements](memory-product-qualification.md) using the packages held for

@@ -52,7 +52,7 @@ and their lowercase SHA-256 in `HUB_MEMORY_POLICY_SHA256`. Keep generated policy
 source fingerprint. The policy command stages the bytes at
 `validation/memory-policies/<sha256>.json` and checks any existing file before reuse. The CLI uses
 the component policy schema named `fast` for both profiles. Supply the corresponding pair before
-each invocation. Only the fast pair belongs in the release repository variables.
+each invocation. Ordinary branch builds use the fast pair from the repository variables.
 
 ```sh
 profile=fast
@@ -64,8 +64,24 @@ node scripts/memory-runtime.mjs --entry=negative --profile="$profile" --policy="
 
 Require a successful positive run. Every deliberate failure must identify the expected detector,
 exit normally with code 1 and complete cleanup. The outer negative suite succeeds only after all
-five controls agree. Recheck the live repository variables in Actions against the exact approved
-file and run the Linux fast gate before relying on those variables for release packaging.
+five controls agree.
+
+### Deliver the reviewed policy for v0.6.0
+
+After the exact-source fast policy trial passes, the independent memory reviewer signs the bytes
+returned by `linuxFastSubject(source, policyBytes)` in `scripts/lib/linux-fast-review.mjs`. Obtain
+`source` from `shippingSource(commit)`. The signed statement binds the commit, tree, source
+fingerprint, policy byte count and digest. The reviewer must independently check calibration, stock
+and all five detections for that exact policy.
+
+Store only `reviews/memory/linux-fast.json` on `reviews/v060-fast-<full-commit>`. Its bytes are
+`canonicalRecord({ policy, sha256, review })` with the original one-line JSON string, its lowercase
+digest and the review object. Never commit the signing key. The tag job and Linux dispatch on
+`release/v060-qualified-*` fetch that data without checking it out, verify the pinned memory
+reviewer, and supply both values to the existing runtime and positive fast test. They stop on
+missing or invalid review data even if repository variables are present. The Actions memory artifact
+retains the decision, bytes, digest and execution evidence. The separate same-run installer and
+full-product decisions remain mandatory.
 
 ## Qualify the held products
 
