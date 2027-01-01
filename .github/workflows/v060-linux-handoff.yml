@@ -1,0 +1,320 @@
+name: Observe Linux helper against held diagnostic packages
+'on':
+  push:
+    branches:
+    - ci/v060-integrated-handoff-5eb3604-3
+permissions:
+  contents: read
+  actions: read
+jobs:
+  handoff:
+    name: Offline fresh install and two refusals, diagnostic only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event.repository.private == false && github.event_name == 'push' && github.ref
+      == 'refs/heads/ci/v060-integrated-handoff-5eb3604-3' && github.run_attempt == 1
+    steps:
+    - name: Check out only the reviewed source
+      uses: actions/checkout@v6
+      with:
+        ref: 5eb3604637d297dddeff46259c717beb72c90fcf
+        persist-credentials: false
+    - name: Bind to original installer artifact by ID and digest
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = 5eb3604637d297dddeff46259c717beb72c90fcf
+        test "$(git rev-parse HEAD^{tree})" = b75ce7297a39b8fa7772027d67585b004adafdd0
+        echo "edb70b50dba743d0bfb3d2bd6d35f41aac23b884b3d1135475deb224db0b0c0f  public/download-run.sh" | sha256sum -c -
+        python3 -I -B - <<'PYGET'
+        from pathlib import Path
+        import json,hashlib,subprocess,io,zipfile
+        original={'name': 'Diagnostic-Hub-linux-x64', 'id': 18389277201, 'size_in_bytes': 247523174, 'digest': 'sha256:b615112e5c478f2cbd877f542d2213babacfc49736dc69b710c1b8ac50bba8f8', 'created_at': '2027-01-01T07:49:05Z', 'updated_at': '2027-01-01T07:49:05Z', 'workflow_run': {'head_branch': 'ci/v060-integrated-linux-5eb3604', 'head_repository_id': 1405501450, 'head_sha': '5eb3604637d297dddeff46259c717beb72c90fcf', 'id': 53107822216, 'repository_id': 1405501450}}
+        repo='repos/brucerry/embedded-linux-diagnostic-hub/actions'
+        fetch=lambda s:subprocess.check_output(['gh','api',repo+s],timeout=180)
+        run=json.loads(fetch('/runs/53107822216'))
+        assert run['conclusion']=='success' and run['head_sha']=='5eb3604637d297dddeff46259c717beb72c90fcf'
+        assert run['id']==53107822216 and run['run_attempt']==1 and run['head_branch']=='ci/v060-integrated-linux-5eb3604' and run['event']=='push'
+        meta=json.loads(fetch('/artifacts/18389277201'))
+        for k in original:assert meta[k]==original[k],k
+        assert not meta['expired'] and meta['workflow_run']['id']==run['id'] and meta['workflow_run']['head_sha']==run['head_sha']
+        zipbytes=fetch('/artifacts/18389277201/zip')
+        assert len(zipbytes)==original['size_in_bytes'] and 'sha256:'+hashlib.sha256(zipbytes).hexdigest()==original['digest']
+        members=[{'bytes': 123361093, 'name': 'Diagnostic-Hub-linux-x64.AppImage', 'sha256': '540e83024a8c82e57431d3df2baec6faba6208932316225fc1be50c5c6c297b5'}, {'bytes': 100, 'name': 'Diagnostic-Hub-linux-x64.AppImage.sha256', 'sha256': 'bfb68e0d461c2c99aed965903729f4aeea1fb94a984adbf97888f6fc8297dbbb'}, {'bytes': 125126909, 'name': 'Diagnostic-Hub-linux-x64.tar.gz', 'sha256': '544341dbef3e92a36e4286ad3fabdff69d2b32cea31c3b0687cdb9bc4e905a40'}, {'bytes': 98, 'name': 'Diagnostic-Hub-linux-x64.tar.gz.sha256', 'sha256': '69fe2eaf91986b56c2f5b3457c42b89b1207937a3b5b8ad1f9dfdf2afd7bea86'}, {'bytes': 469, 'name': 'linux-build-info.json', 'sha256': '7c50aaa25a56d2f28f25b9a43912ac77113f875b000ff82e4a4028f03cce0413'}]
+        root=Path('release')
+        root.mkdir(exist_ok=True)
+        with zipfile.ZipFile(io.BytesIO(zipbytes)) as z:
+         assert sorted(z.namelist())==sorted(m['name']for m in members)
+         for m in members:
+          name=m['name'];b=z.read(name);assert Path(name).name==name
+          assert len(b)==m['bytes'] and hashlib.sha256(b).hexdigest()==m['sha256']
+          with (root/name).open('xb')as f:f.write(b)
+        print('Rechecked original 53107822216 ZIP digest, five Linux members and launcher.')
+        PYGET
+    - name: Exercise the stock Linux launcher in private offline homes
+      shell: bash
+      run: |
+        set -euo pipefail
+        umask 077
+        uid=$(id -u)
+        gid=$(id -g)
+        test "$uid" != 0
+        root=$(mktemp -d "$HOME/.hub-cli.XXXXXXXX")
+        q="$root/local-linux-5eb3604"
+        app="$root/native-package-5eb3604"
+        mkdir -p "$q/fixture-bin" "$app/dist" "$app/public" raw
+        cp -R release "$app/"
+        cp public/download-run.sh "$app/dist/"
+        cp public/download-run.sh "$app/public/"
+        cat > "$root/local-package-5eb3604.json" <<'INFO'
+        {"candidate": "5eb3604637d297dddeff46259c717beb72c90fcf", "tree": "b75ce7297a39b8fa7772027d67585b004adafdd0", "releaseAcceptance": false}
+        INFO
+        cat > "$q/fixture-bin/curl" <<'ADAPTER'
+        #!/usr/bin/python3
+        """Offline adapter for an isolated local test of the unmodified download helper."""
+        from pathlib import Path
+        import os,sys,hashlib,json,shutil
+        from urllib.parse import urlsplit
+        opts=sys.argv[1:]
+        home=Path(os.environ['HOME'])
+        src=Path(__file__).resolve().parents[2]/'native-package-5eb3604/release'
+        fixture=home.parent
+        assert home.parent.parent==Path(__file__).resolve().parents[1] and home.name=='home'
+        dest=Path(opts[-2])
+        assert opts[-3]=='--output' and dest.parent.parent==home and dest.parent.name.startswith('DiagnosticHub-download.') and dest.parent.resolve()==dest.parent
+        assert opts[:8]==['--fail','--silent','--show-error','--location','--proto','=https','--proto-redir','=https']
+        url=opts[-1]
+        repo='brucerry/embedded-linux-diagnostic-hub'
+        base='https://github.com/'+repo+'/releases/download/v0.6.0/'
+        if url=='https://api.github.com/repos/'+repo+'/releases/tags/v0.6.0':
+         asset='selected-release.json'
+         origin=fixture/asset
+        else:
+         assert url.startswith(base)
+         asset=url[len(base):]
+         assert asset in ['linux-build-info.json']+['Diagnostic-Hub-linux-x64.'+p+suffix for p in ['tar.gz','AppImage'] for suffix in ['','.sha256']]
+         origin=src/asset
+        assert dest.name==asset and origin.stat().st_size<=int(opts[opts.index('--max-filesize')+1])
+        scenario=fixture.joinpath('scenario').read_text()
+        with origin.open('rb') as f,dest.open('xb')as g:
+         if scenario=='bad-source' and asset=='linux-build-info.json':
+          info=json.load(f)
+          info['commit']='b'*40
+          g.write(json.dumps(info).encode())
+         elif scenario=='bad-image-sidecar' and asset.endswith('.AppImage.sha256'):
+          g.write(b'0'*64+f.read()[64:])
+         else:shutil.copyfileobj(f,g)
+        with (fixture/'transfers.jsonl').open('a')as r, dest.open('rb')as f:
+         print(json.dumps({'fixture':True,'asset':asset,'sha256':hashlib.file_digest(f,'sha256').hexdigest(),'bytes':dest.stat().st_size}),file=r)
+        if '--write-out' in opts: print('200',end='')
+
+        ADAPTER
+        chmod 700 "$q/fixture-bin/curl"
+        cat > "$root/driver.py" <<'PYDRIVER'
+        """Offline, non-release tests of the exact local launcher and packages with synthetic release metadata and a mock transfer adapter."""
+        import os,sys,json,hashlib,shutil,pty,errno,select,time,signal,re,stat,ctypes
+        from pathlib import Path
+        os.umask(0o077)
+        d=Path(__file__).resolve().parent
+        w=d/'local-linux-5eb3604'
+        project=d/'native-package-5eb3604'
+        pkg=project/'release'
+        src=project/'dist/download-run.sh'
+        def sha(p):
+         with p.open('rb') as f:return hashlib.file_digest(f,'sha256').hexdigest()
+        def filemeta(p):return dict(file=str(p),bytes=p.stat().st_size,sha256=sha(p))
+        baseline=json.loads((d/'local-package-5eb3604.json').read_text())
+        assert sha(src)==sha(project/'public/download-run.sh')=='edb70b50dba743d0bfb3d2bd6d35f41aac23b884b3d1135475deb224db0b0c0f'
+        build=json.loads((pkg/'linux-build-info.json').read_text())
+        assert build['commit']==baseline['candidate'] and build['version']=='0.6.0'
+        assert set(build['assets'])=={'Diagnostic-Hub-linux-x64.AppImage','Diagnostic-Hub-linux-x64.tar.gz'}
+        for name,digest in build['assets'].items():
+         assert sha(pkg/name)==digest
+         assert (pkg/(name+'.sha256')).read_text()==f'{digest}  {name}\n'
+        scenario,fmt,label=sys.argv[1:]
+        assert scenario in ['fresh','bad-source','bad-image-sidecar'] and fmt in ['folder','AppImage'] and re.fullmatch('cli-[a-z0-9-]+',label)
+        assert os.getuid()>0
+        stage=w/label
+        stage.mkdir(0o700)
+        stage.joinpath('scenario').write_text(scenario)
+        home=stage/'home'
+        home.mkdir(0o700)
+        for f in ['data','data/applications','config','cache','tmp']:home.joinpath(f).mkdir(0o700)
+        root=home/'installed'
+        assert not root.exists() and home.resolve(strict=True)==home
+        base='https://github.com/brucerry/embedded-linux-diagnostic-hub/releases'
+        release={'tag_name':'v0.6.0','target_commitish':build['commit'],'draft':False,'prerelease':False,
+        'html_url':base+'/tag/v0.6.0','assets':[{'name':name,'size':(pkg/name).stat().st_size,'browser_download_url':base+'/download/v0.6.0/'+name} for name in build['assets']]}
+        (stage/'selected-release.json').write_text(json.dumps(release)+'\n')
+        env={'DIAGNOSTIC_HUB_CI_SETUP_CUSTODY':'1','HOME':str(home),'XDG_DATA_HOME':str(home/'data'),'XDG_CONFIG_HOME':str(home/'config'),'XDG_CACHE_HOME':str(home/'cache'),'TMPDIR':str(home/'tmp'),'LC_ALL':'C','LANG':'C','PATH':str(w/'fixture-bin')+':/usr/bin:/bin'}
+        assert Path(shutil.which('curl',path=env['PATH']))==w/'fixture-bin/curl'
+        args=['/bin/bash',str(src),'--install-directory',str(root),'--version','v0.6.0','--operation','install','--install-format',fmt,'--menu','--terminal','--no-launch']
+        pid,master=pty.fork()
+        if pid==0:
+         os.chdir(home)
+         assert len(Path('/proc/net/dev').read_text().splitlines())==3 and 'lo:' in Path('/proc/net/dev').read_text()
+         os.execve(args[0],args,env)
+         sys.exit(1)
+        output=bytearray()
+        code=None
+        confirmed=False
+        started=time.monotonic()
+        try:
+         with (stage/'console.log').open('xb')as log:
+          while time.monotonic()-started<278:
+           if select.select([master],[],[],0.2)[0]:
+            try: b=os.read(master,8192)
+            except OSError as e:
+             if e.errno!=errno.EIO:raise
+             b=b''
+            if b:
+             output.extend(b);log.write(b);log.flush()
+             assert len(output)<=128*1024
+             if not confirmed and b'Enter/cancel leaves everything unchanged: ' in output:
+              clean=output.replace(b'\r\n',b'\n')
+              assert scenario=='fresh' and f'Operation: install\nApplication: {root}\n'.encode() in clean and b'Candidate version: 0.6.0\n' in clean
+              assert b'Selected unsigned release integrity verified.' in clean
+              assert os.write(master,b'apply menu\n')==11
+              confirmed=True
+             continue
+           seen,status=os.waitpid(pid,os.WNOHANG)
+           if seen==pid:
+            code=os.waitstatus_to_exitcode(status)
+            break
+           time.sleep(0.03)
+        finally:
+         if code is None:
+          try:os.killpg(pid,signal.SIGTERM)
+          except ProcessLookupError:pass
+          os.waitpid(pid,0)
+         os.close(master)
+        (stage/'test.exit').write_text(str(code)+'\n')
+        assert code is not None and not any(q.is_symlink() for q in home.rglob('*'))
+        transfers=[json.loads(x) for x in (stage/'transfers.jsonl').read_text().splitlines()]
+        q={'candidate':baseline['candidate'],'tree':baseline['tree'],'releaseAcceptance':False,'sourceRun':53107822216,'sourceArtifact':18389277201,'sourceDigest':'sha256:b615112e5c478f2cbd877f542d2213babacfc49736dc69b710c1b8ac50bba8f8','releaseMetadata':'Synthetic local selection. No requests to GitHub. The namespace has a private network device table with loopback only.','format':fmt,'scenario':scenario,'exit':code,'confirmed':confirmed,'transfers':transfers,'console':filemeta(stage/'console.log'),'launcher':filemeta(src),'adapter':filemeta(w/'fixture-bin/curl'),'selection':filemeta(stage/'selected-release.json'),'test':filemeta(Path(__file__))}
+        if scenario=='fresh':
+         assert code==0 and confirmed and b'Linux installer child completed; source envelope and prior artifacts remain retained.' in output
+         assert root.is_dir() and root.resolve()==root and root.stat().st_uid==os.getuid()
+         assert len(transfers)==(6 if fmt=='AppImage' else 4)
+         for row in transfers:
+          orig=stage/'selected-release.json' if row['asset']=='selected-release.json' else pkg/row['asset']
+          assert row['fixture'] and row['bytes']==orig.stat().st_size and row['sha256']==sha(orig)
+         record=root/'.diagnostic-hub-installation.json'
+         assert record.is_file()
+         manifest=root/'.diagnostic-hub-release.json'
+         assert manifest.is_file()
+         q['installation']=json.loads(record.read_text())
+         q['manifestSHA256']=sha(manifest)
+         import base64,tarfile
+         installation=q['installation']
+         bound=json.loads(manifest.read_bytes())
+         owner=json.loads((root/'.diagnostic-hub-ownership.json').read_bytes())
+         assert installation['product']==owner['product']==bound['product']=='dev.diagnostichub.desktop'
+         assert owner['root']==str(root) and owner['installationId']==installation['installationId']
+         assert installation['manifestSHA256']==q['manifestSHA256']
+         assert bound['version']==build['version']=='0.6.0' and bound['sourceCommit']==build['commit']==baseline['candidate']
+         assert bound['platform']=='linux' and bound['arch']=='x64'
+         assert bound['layout']==('linux-appimage' if fmt=='AppImage' else 'linux-folder')
+         assert bound['entryPoint']==('Diagnostic-Hub-linux-x64.AppImage' if fmt=='AppImage' else 'app/diagnostic-hub')
+         assert installation['profile']=='dedicated'
+         menu,=(home/'data/applications').glob('diagnostic-hub-*.desktop')
+         integration,=owner['integrations']
+         assert integration['kind']=='linux-desktop' and integration['uid']==os.getuid()
+         assert integration['path']==str(menu) and integration['root']==str(root) and integration['installationId']==owner['installationId']
+         assert integration['bytes']==menu.stat().st_size and integration['sha256']==sha(menu)
+         action,=[x for x in menu.read_text().splitlines() if x.startswith('Exec=')]
+         assert base64.b64decode(action.split(' -- ')[1],validate=True).decode()==str(root)
+         launcher='launch-diagnostic-hub' if fmt=='AppImage' else 'app/AppRun'
+         assert '$r/'+launcher in action
+         q['menu']=filemeta(menu)
+         expected={}
+         with tarfile.open(pkg/'Diagnostic-Hub-linux-x64.tar.gz','r|gz')as tar:
+          for item in tar:
+           rel=str(Path(item.name).relative_to('Diagnostic-Hub-linux-x64'))
+           assert '..' not in Path(rel).parts
+           if item.isdir():continue
+           assert item.isfile()
+           if fmt=='AppImage':
+            if rel!='resources/linux-managed-appimage-launcher.sh':continue
+            target=launcher
+           else:target='app/'+rel
+           assert target not in expected
+           with tar.extractfile(item)as f:expected[target]=(item.size,hashlib.file_digest(f,'sha256').hexdigest())
+         if fmt=='AppImage':
+          name=bound['entryPoint']
+          expected[name]=((pkg/name).stat().st_size,sha(pkg/name))
+         if fmt=='folder':
+          # linux-setup-envelope-disk.mjs uses the bundled installed launcher at app/AppRun.
+          portable=expected['app/AppRun']
+          installed=expected['app/resources/linux-installed-AppRun']
+          assert portable!=installed and installed==(970,'a6af1c5643ed017386ff7bf14d564249034049e257119ed54438f5035a785710')
+          expected['app/AppRun']=installed
+          q['appRunSource']={'path':'resources/linux-installed-AppRun','installedSHA256':installed[1],'portableSHA256':portable[1]}
+         assert len(expected)==len(bound['files'])==(2 if fmt=='AppImage' else 81)
+         assert set(expected)=={f['path']for f in bound['files']}
+         records={'.diagnostic-hub-installation.json','.diagnostic-hub-release.json','.diagnostic-hub-ownership.json'}
+         assert {str(f.relative_to(root))for f in root.rglob('*')if f.is_file()}==set(expected)|records
+         q['installedFiles']=[]
+         for row in bound['files']:
+          assert row['kind']=='file'
+          target=row['path']
+          installed=root/target
+          assert installed.stat().st_uid==os.getuid() and installed.stat().st_nlink==1
+          info=filemeta(installed)
+          assert (info['bytes'],info['sha256'])==expected[target]==(row['bytes'],row['sha256'])
+          if target in [launcher,bound['entryPoint']]:assert os.access(installed,os.X_OK)
+          q['installedFiles'].append(info)
+        else:
+         assert code==1 and not confirmed and not root.exists() and not list((home/'data/applications').iterdir())
+         assert b'Enter/cancel leaves everything unchanged' not in output
+         expected=b'Linux package version/architecture/source/checksum mismatch.' if scenario=='bad-source' else b'AppImage checksum differs from the selected build.'
+         assert expected in output
+         q['rejected']=expected.decode()
+        (stage/'report.json').write_text(json.dumps(q,indent=2)+'\n')
+        print('Verified',label,fmt,scenario,code,len(transfers),'simulated transfers',flush=True)
+
+        PYDRIVER
+        cp "$root/driver.py" raw/driver.txt
+        cp "$q/fixture-bin/curl" raw/adapter.txt
+        exercise() {
+          local scenario="$1" delivery="$2" label="$3" code=0
+          echo "Testing $label in an isolated namespace with a synthetic release selection"
+          sudo -n /usr/bin/unshare --net --mount --pid --fork --mount-proc --kill-child     /usr/bin/setpriv --reuid="$uid" --regid="$gid" --init-groups --no-new-privs     /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" LANG=C.UTF-8     /usr/bin/python3 -I -B "$root/driver.py" "$scenario" "$delivery" "$label" || code=$?
+          local proof="$q/$label"
+          mkdir "raw/$label"
+          echo "$code" >"raw/$label/driver.exit"
+          for n in console.log test.exit selected-release.json scenario transfers.jsonl report.json;do
+            if test -f "$proof/$n";then cp "$proof/$n" "raw/$label/";fi
+          done
+          if test -d "$proof/home/installed";then
+            (cd "$proof/home/installed";find . -type f -print0 |sort -z|xargs -0 -r sha256sum) > "raw/$label/inventory.sha256"
+            for n in .diagnostic-hub-installation.json .diagnostic-hub-release.json .diagnostic-hub-ownership.json;do
+              if test -f "$proof/home/installed/$n";then cp -- "$proof/home/installed/$n" "raw/$label/record-$n";fi
+            done
+            for n in "$proof/home/data/applications/"*.desktop;do
+              if test -f "$n";then cp -- "$n" "raw/$label/menu.desktop.txt";fi
+            done
+          fi
+          if [[ "$code" != 0 ]]; then
+            echo "Fixture failed with code $code"
+            return 1
+          fi
+          test -s "raw/$label/report.json"
+        }
+        res=0
+        exercise bad-source folder cli-bad-source || res=1
+        exercise bad-image-sidecar AppImage cli-bad-sidecar || res=1
+        exercise fresh AppImage cli-image || res=1
+        exercise fresh folder cli-folder || res=1
+        git diff --exit-code HEAD
+        exit "$res"
+    - name: Save diagnostic records only
+      uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: offline-linux-handoff
+        path: raw/
+        if-no-files-found: error
+        retention-days: 30
