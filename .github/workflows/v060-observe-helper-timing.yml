@@ -1,0 +1,83 @@
+name: Time Windows startup helpers on the original v0.6.0 rehearsal executable
+'on':
+    push:
+        branches: [ci/v060-integrated-win-timing-5eb3604]
+permissions:
+    contents: read
+    actions: read
+jobs:
+    observe:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 15
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: 5eb3604637d297dddeff46259c717beb72c90fcf
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.2
+                  package-manager-cache: false
+            - uses: actions/download-artifact@v4
+              with:
+                  github-token: ${{ github.token }}
+                  run-id: '53099887424'
+                  name: Diagnostic-Hub-win-x64
+                  path: release
+            - name: Time reported helper roles and confirm normal retirement
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 5eb3604637d297dddeff46259c717beb72c90fcf
+                  echo "3fb91aec7c1a3b6c4a1f60dd36cd40421be64148f01737f9e8e872279fa674fc  release/Diagnostic-Hub.exe" | sha256sum -c
+                  npm ci --ignore-scripts --no-audit --no-fund
+                  physical=$(node -e 'const f=require("node:fs"),p=require("node:path");console.log(f.realpathSync.native(f.mkdtempSync(p.join(process.env.RUNNER_TEMP,"hub-native-"))))')
+                  export TEMP="$physical" TMP="$physical" TMPDIR="$physical"
+                  cat > check-timing.mts <<'ENDJS'
+                  import { launchWindowsPortableDesktop } from './tests/fixtures/windows-portable-desktop.ts';
+                  import { processTable, monitorPids } from './tests/fixtures/shipping-processes.mts';
+                  import assert from 'node:assert/strict';
+                  import { setTimeout as wait } from 'node:timers/promises';
+                  import fs from 'node:fs/promises';
+                  import path from 'node:path';
+                  import os from 'node:os';
+                  const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(?:PATH|SystemRoot|SystemDrive|ProgramFiles(?:\(x86\))?|CommonProgramFiles(?:\(x86\))?|WINDIR|COMSPEC|USERNAME|USERPROFILE|LOCALAPPDATA|APPDATA|PATHEXT|HOMEDRIVE|HOMEPATH|TEMP|TMP|TMPDIR|HOME|USER|LANG)$/i.test(k)));
+                  const executable=await fs.realpath('release/Diagnostic-Hub.exe');
+                  const profile=await fs.mkdtemp(path.join(os.tmpdir(),'stock-'));
+                  const table=await processTable();
+                  const changes=[];
+                  let snapshot='',closed;
+                  try{
+                    const app=await launchWindowsPortableDesktop({executable,version:'0.6.0',profile,env});
+                    const monitor=await monitorPids([app.process().pid],table.read,true);
+                    try{
+                      await app.firstWindow({timeout:30000});
+                      const start=performance.now();
+                      while(performance.now()-start<164000){
+                        const roles=await app.evaluate(({app})=>app.getAppMetrics().map(({pid,type,creationTime})=>({pid,type,createdMs:creationTime})).sort((a,b)=>a.pid-b.pid));
+                        const ms=Math.round(performance.now()-start);
+                        const current=JSON.stringify(roles);
+                        if(current!==snapshot){changes.push({ms,roles});console.log('reported roles',ms,current);snapshot=current}
+                        await wait(ms>=111000&&ms<=144000?100:850);
+                      }
+                      assert.equal(changes.at(-1).roles.filter(p=>p.type==='GPU').length,1);
+                    }finally{
+                      await app.close();
+                      closed=await monitor.join();
+                      assert.ok(closed.history.every(p=>p.state==='terminated'));
+                    }
+                  }finally{await table.close()}
+                  await fs.writeFile('windows-helper-timing.json',JSON.stringify({diagnosticOnly:true,source:'5eb3604637d297dddeff46259c717beb72c90fcf',originalRun:53099887424,originalArtifact:18385694824,sha256:'3fb91aec7c1a3b6c4a1f60dd36cd40421be64148f01737f9e8e872279fa674fc',changes,closed})+'\n',{flag:'wx'});
+                  ENDJS
+                  node --import tsx check-timing.mts
+                  echo "3fb91aec7c1a3b6c4a1f60dd36cd40421be64148f01737f9e8e872279fa674fc  release/Diagnostic-Hub.exe" | sha256sum -c
+                  git diff --exit-code
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: windows-helper-timing
+                  path: windows-helper-timing.json
+                  if-no-files-found: error
+                  retention-days: 14
