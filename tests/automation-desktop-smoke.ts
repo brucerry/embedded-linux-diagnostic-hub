@@ -93,6 +93,25 @@ async function main() {
             .getByRole('navigation', { name: 'Automation setup steps' })
             .getByRole('button', { name: /Review/ })
             .click();
+        // A pending arm may be waiting for a device clock read before it has a
+        // lease. Even the idle main process must deliver that sleep boundary.
+        await page.evaluate(() => {
+            const probe = window as unknown as { sleepNotice?: string };
+            const remove = window.diagnosticHub!.onAutomationInterrupted!((reason) => {
+                probe.sleepNotice = reason;
+                remove();
+            });
+        });
+        await app.evaluate(({ powerMonitor }) => {
+            powerMonitor.emit('suspend');
+            powerMonitor.emit('resume');
+        });
+        await expect
+            .poll(() =>
+                page.evaluate(() => (window as unknown as { sleepNotice?: string }).sleepNotice),
+            )
+            .toBe('System slept. Arm explicitly to resume.');
+        assert.equal(calls, 0);
         await flow.getByRole('button', { name: 'Run once', exact: true }).click();
         await expect(flow.locator('.automation-state[role="status"]')).toContainText(
             'Flow finished',
@@ -300,6 +319,11 @@ async function main() {
                 window.diagnosticHub!.automationStream!({ protocol: 1, action: 'capabilities' }),
             ),
         ).rejects.toThrow('paused during sleep');
+        await expect(
+            page.evaluate(() =>
+                window.diagnosticHub!.automationConsole!({ protocol: 1, action: 'capabilities' }),
+            ),
+        ).rejects.toThrow('paused during sleep');
         await app.evaluate(({ powerMonitor }) => {
             powerMonitor.emit('resume');
         });
@@ -324,6 +348,8 @@ async function main() {
         const proof = {
             nativeExportSchema: json.schemaVersion,
             signalVisible: true,
+            notifiedWithoutLease: true,
+            consoleAdmissionBlockedDuringSleep: true,
             startBlockedDuringSleep: true,
             explicitRearmAfterResume: true,
             electron: '44.5.1',

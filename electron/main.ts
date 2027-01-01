@@ -710,7 +710,7 @@ if (process.argv.includes('--diagnostic-hub-setup-worker')) {
             'hub:automation-console',
             (request) => {
                 const checked = consoleRpcRequest(request);
-                if (activity!.sleeping && ['open', 'step'].includes(checked.action))
+                if (activity!.sleeping && ['capabilities', 'open', 'step'].includes(checked.action))
                     throw Error('Automation is paused during sleep.');
                 if (
                     ['open', 'step'].includes(checked.action) &&

@@ -33,7 +33,10 @@ export class AutomationActivity {
     }
     suspend() {
         this.suspended = true;
-        this.interrupt('System slept. Arm explicitly to resume.');
+        // Arming can be awaiting the clock or storage before the renderer owns
+        // a lease. Fence that attempt too, even if it only resumes after wake.
+        this.clear();
+        this.notify('System slept. Arm explicitly to resume.');
     }
     resume() {
         this.suspended = false;

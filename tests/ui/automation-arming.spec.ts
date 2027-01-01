@@ -9,12 +9,18 @@ declare global {
             pending: { resolve(value: string): void; reject(error: Error): void }[];
             released: string[];
             executions: number;
+            interrupt?: (reason: string) => void;
             releaseOld?: () => void;
         };
     }
 }
 
-async function prepare(page: Page, transport: 'ssh' | 'serial', scheduled = false) {
+async function prepare(
+    page: Page,
+    transport: 'ssh' | 'serial',
+    scheduled = false,
+    holdFirstClock = false,
+) {
     await installDesktop(page);
     if (transport === 'ssh')
         await installSshStream(page, {
@@ -30,6 +36,12 @@ async function prepare(page: Page, transport: 'ssh' | 'serial', scheduled = fals
         const state: Window['armingTest'] = { pending: [], released: [], executions: 0 };
         window.armingTest = state;
         const bridge = window.diagnosticHub!;
+        bridge.onAutomationInterrupted = (listener) => {
+            state.interrupt = listener;
+            return () => {
+                if (state.interrupt === listener) delete state.interrupt;
+            };
+        };
         bridge.acquireAutomationActivity = () =>
             new Promise<string>((resolve, reject) => state.pending.push({ resolve, reject }));
         bridge.releaseAutomationActivity = async (id) => {
@@ -40,6 +52,10 @@ async function prepare(page: Page, transport: 'ssh' | 'serial', scheduled = fals
     });
     await page.clock.install({ time: new Date('2028-02-29T11:59:00Z') });
     await page.goto('/');
+    if (holdFirstClock)
+        await page.evaluate(() => {
+            window.desktopTest.clock.hold = true;
+        });
     if (transport === 'serial') {
         await page.getByRole('button', { name: 'Serial', exact: true }).click();
         const serial = page.getByRole('region', { name: 'Local serial terminal' });
@@ -76,6 +92,46 @@ async function prepare(page: Page, transport: 'ssh' | 'serial', scheduled = fals
     await stage('Review');
     return flow;
 }
+
+test('sleep while a header clock read holds arming disarms the pre-sleep request', async ({
+    page,
+}) => {
+    const flow = await prepare(page, 'ssh', false, true);
+    await expect
+        .poll(() => page.evaluate(() => typeof window.desktopTest.clock.release === 'function'))
+        .toBe(true);
+    const start = flow.getByRole('button', { name: 'Start flow', exact: true });
+    await start.click();
+    await expect(flow.getByRole('button', { name: 'Cancel run', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => window.armingTest.pending.length)).toBe(0);
+    await page.evaluate(() => {
+        const notify = window.armingTest.interrupt;
+        if (!notify) throw Error('No registered interruption listener');
+        notify('System slept. Arm explicitly to resume.');
+        window.desktopTest.clock.release!();
+    });
+    // Even a successful lease reply received after wake must be retired, never executed.
+    await expect.poll(() => page.evaluate(() => window.armingTest.pending.length)).toBe(1);
+    await page.evaluate(() => window.armingTest.pending[0].resolve('crossed-suspend'));
+    await expect
+        .poll(() => page.evaluate(() => window.armingTest.released))
+        .toEqual(['crossed-suspend']);
+    await expect(flow).toContainText(
+        'Automation eligibility changed while arming. Arm explicitly to resume.',
+    );
+    await expect(start).toBeEnabled();
+    await page.clock.runFor(31000);
+    expect(await page.evaluate(() => window.armingTest.executions)).toBe(0);
+    expect(await page.evaluate(() => window.sshStreamTest.commands)).toEqual([]);
+    await start.click();
+    await expect.poll(() => page.evaluate(() => window.armingTest.pending.length)).toBe(2);
+    await flow.getByRole('button', { name: 'Cancel run', exact: true }).click();
+    await page.evaluate(() => window.armingTest.pending[1].resolve('manual-lease'));
+    await expect
+        .poll(() => page.evaluate(() => window.armingTest.released))
+        .toEqual(['crossed-suspend', 'manual-lease']);
+    expect(await page.evaluate(() => window.armingTest.executions)).toBe(0);
+});
 
 async function expectClockAdmissionBlocked(page: Page, flow: Locator) {
     const start = flow.getByRole('button', { name: 'Start flow', exact: true });
