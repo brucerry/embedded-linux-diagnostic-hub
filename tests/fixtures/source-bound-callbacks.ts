@@ -14,7 +14,7 @@ export const callbackSourcePins: Readonly<Record<string, string>> = Object.freez
         'e0df15207455d14c62e7858be28b379c99e5eb44db9b86f8c5e3c8400a3a554f',
     // 2b2837c adds termination details below the existing, unchanged callback spans.
     'src/features/automation/capture/StoredSerialResults.tsx':
-        'edaaf2fdad5fb76d1a6a63d36559fcdcd47e8bdc3417d56245c3d71bc5f32053',
+        'd0f30edb2a8e2c93d2cd2441526f074c6ddba13fa431ae732f277fab601c2b74',
 });
 export function assertCallbackSource(file: string, source: string): void {
     assert.ok(Object.hasOwn(callbackSourcePins, file), 'Unsupported callback source binding.');

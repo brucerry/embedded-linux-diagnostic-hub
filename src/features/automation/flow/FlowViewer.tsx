@@ -1,4 +1,12 @@
-import { useEffect, useId, useRef, useState, type PointerEvent, type KeyboardEvent } from 'react';
+import {
+    memo,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    type PointerEvent,
+    type KeyboardEvent,
+} from 'react';
 import { Modal } from '../../../components/Modal';
 import {
     CARD,
@@ -13,8 +21,27 @@ import {
     scene,
     snapshot,
 } from './model';
-import type { FlowExportFormat, FlowInput, Point, Positions } from './types';
+import type { FlowExportFormat, FlowInput, FlowNode, Point, Positions } from './types';
 import './flow.css';
+
+// Snapshot nodes contain scalar fields. Keep event handlers and position on the
+// button while only rerendering the labels whose command or execution state changed.
+const NodeContents = memo(function NodeContents(n: FlowNode) {
+    return (
+        <>
+            <strong>
+                <span className="flow-ordinal">{n.ordinal.toString().padStart(2, '0')}</span>
+                {preview(n.name, 48)}
+            </strong>
+            <span className="flow-intent">
+                {n.enabled ? 'Enabled' : 'Disabled'} · {n.intent}
+            </span>
+            <code>{preview(n.command || '(empty payload)', 64)}</code>
+            <span className="flow-delay">{n.delay}</span>
+            <span className="flow-node-status">{n.status}</span>
+        </>
+    );
+});
 
 export default function FlowViewer({ input, onClose }: { input: FlowInput; onClose(): void }) {
     const [active, setActive] = useState(Boolean(input.active && input.busy));
@@ -516,18 +543,7 @@ export default function FlowViewer({ input, onClose }: { input: FlowInput; onClo
                                     onMouseLeave={() => setHovered(null)}
                                     onKeyDown={(e) => key(e, n.id)}
                                 >
-                                    <strong>
-                                        <span className="flow-ordinal">
-                                            {n.ordinal.toString().padStart(2, '0')}
-                                        </span>
-                                        {preview(n.name, 48)}
-                                    </strong>
-                                    <span className="flow-intent">
-                                        {n.enabled ? 'Enabled' : 'Disabled'} · {n.intent}
-                                    </span>
-                                    <code>{preview(n.command || '(empty payload)', 64)}</code>
-                                    <span className="flow-delay">{n.delay}</span>
-                                    <span className="flow-node-status">{n.status}</span>
+                                    <NodeContents {...n} />
                                 </button>
                             ))}
                         </div>
