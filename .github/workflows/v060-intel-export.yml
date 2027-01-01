@@ -1,0 +1,55 @@
+name: Retest the maximum Automation flow on native Intel macOS
+on:
+    push:
+        branches: [ci/v060-integrated-intel-flow-933bc89]
+permissions:
+    contents: read
+jobs:
+    time-flow:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+        runs-on: macos-15-intel
+        timeout-minutes: 22
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: '933bc89e50d4c7397b90507d17a0944a2debbd63'
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+                  package-manager-cache: false
+            - name: Pin the same Intel host and the original timing limits
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 933bc89e50d4c7397b90507d17a0944a2debbd63
+                  test "$(git rev-parse HEAD^{tree})" = 35f764d827768e0cdbf56ca9b6129ccd397e0c95
+                  test "$(node -p process.arch)" = x64
+                  sw_vers
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  npx --no-install playwright install chromium
+                  mkdir -p validation/flow
+            - name: Run the unchanged maximum cases on three clean workers in sequence
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: validation/flow/primary.json
+              run:
+                  npm run test:e2e -- tests/ui/automation-flow.spec.ts:187 --workers=1
+                  --repeat-each=3 --reporter=list,json
+            - name: Profile one separate run without changing the gate
+              if: ${{ !cancelled() }}
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: validation/flow/diagnostic.json
+                  HUB_FLOW_HEARTBEAT_DIAGNOSTIC: '1'
+              run:
+                  npm run test:e2e -- tests/ui/automation-flow.spec.ts:187 --workers=1
+                  --reporter=list,json
+            - name: Confirm the source remained unchanged
+              if: ${{ !cancelled() }}
+              run: git diff HEAD --exit-code
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: intel-export-metrics
+                  path: validation/flow
+                  if-no-files-found: error
+                  retention-days: 14
