@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFile, writeFile, mkdir, lstat } from 'node:fs/promises';
+import { readFile, writeFile, appendFile, mkdir, lstat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import {
@@ -8,6 +9,12 @@ import {
     requireNewRelease,
     requireOwnedDraft,
     requireAnonymousDenial,
+    firstAttemptMarker,
+    draftPermissionDenied,
+    requireConfirmedDraft,
+    requireNewDraftId,
+    requireEmptyDraft,
+    confirmNewDraft,
     selectOwnedDraft,
     listAllReleases,
 } from './lib/release-draft.mjs';
@@ -47,14 +54,25 @@ async function request(url, method = 'GET', body) {
         body: body ? JSON.stringify(body) : undefined,
         redirect: 'error',
     });
-    if (!response.ok) throw Error('GitHub ' + method + ' failed: ' + response.status);
+    if (!response.ok) {
+        const error = Error('GitHub ' + method + ' failed: ' + response.status);
+        if (
+            method === 'POST' &&
+            url === api + '/releases' &&
+            (await draftPermissionDenied(response))
+        )
+            error.draftDenied = true;
+        if (!response.bodyUsed) await response.body?.cancel();
+        throw error;
+    }
     return response.json();
 }
 const repository = await request(api);
 const tagCommit = execFileSync('git', ['rev-parse', '--verify', 'refs/tags/' + tag + '^{commit}'], {
     encoding: 'utf8',
 }).trim();
-const marker = requireNewRelease({ tag, version, commit, tagCommit, repository });
+const baseMarker = requireNewRelease({ tag, version, commit, tagCommit, repository });
+const marker = tag === 'v0.6.0' ? firstAttemptMarker(baseMarker, process.env) : baseMarker;
 const context = { tag, commit, marker };
 async function releases() {
     return listAllReleases((page) => request(api + '/releases?per_page=100&page=' + page));
@@ -62,7 +80,11 @@ async function releases() {
 let releaseId;
 async function draft() {
     if (!releaseId) releaseId = selectOwnedDraft(await releases(), context).id;
-    const owned = requireOwnedDraft(await request(api + '/releases/' + releaseId), context);
+    const owned = requireConfirmedDraft(
+        await request(api + '/releases/' + releaseId),
+        context,
+        process.env.HUB_DRAFT_ID,
+    );
     assert.equal(owned.id, releaseId, 'Draft identity changed.');
     return owned;
 }
@@ -120,9 +142,19 @@ function frozenMacAssets(release) {
     });
 }
 const [mode, arch] = process.argv.slice(2);
-if (mode === 'create') {
-    const existing = (await releases()).filter((release) => release.tag_name === tag);
+if (mode === 'request' || mode === 'confirm') {
+    assert.equal(tag, 'v0.6.0');
+    assert.equal(process.env.GITHUB_JOB, 'draft');
+}
+if (mode === 'create' || mode === 'request') {
+    const before = await releases();
+    const existing = before.filter((release) => release.tag_name === tag);
     assert.equal(existing.length, 0, 'New release tag must have no published release or draft.');
+    if (mode === 'request') {
+        const previous = before.map((r) => r.id);
+        assert.ok(previous.every((id) => Number.isSafeInteger(id) && id > 0));
+        await appendFile(process.env.GITHUB_OUTPUT, 'previous=' + JSON.stringify(previous) + '\n');
+    }
     const created = await request(api + '/releases', 'POST', {
         tag_name: tag,
         target_commitish: commit,
@@ -130,16 +162,40 @@ if (mode === 'create') {
         body: marker,
         draft: true,
         prerelease: tag.includes('-'),
+    }).catch(async (error) => {
+        if (mode !== 'request' || error.draftDenied !== true) throw error;
+        console.log(
+            'GitHub declined draft creation (403). A maintainer must supply the empty draft for this run.',
+        );
+        await appendFile(process.env.GITHUB_OUTPUT, 'draft=awaiting\n');
+        return undefined;
     });
-    requireOwnedDraft(created, context);
-    await privateDraft(created);
-    console.log(
-        'Created guarded unpublished draft ' +
-            tag +
-            ' at ' +
-            commit +
-            '; anonymous API access denied.',
+    if (created !== undefined) {
+        requireOwnedDraft(created, context);
+        if (mode === 'request') {
+            requireEmptyDraft(created, context);
+            await appendFile(process.env.GITHUB_OUTPUT, 'draft=' + created.id + '\n');
+        } else await privateDraft(created);
+        console.log('Created guarded unpublished draft ' + tag + ' at ' + commit + '.');
+    }
+} else if (mode === 'confirm') {
+    const expected = process.env.HUB_REQUESTED_DRAFT;
+    assert.match(expected, /^(?:awaiting|[1-9]\d*)$/);
+    const created = await confirmNewDraft(
+        context,
+        releases,
+        (id) => request(api + '/releases/' + id),
+        delay,
     );
+    requireNewDraftId(
+        created,
+        expected,
+        JSON.parse(process.env.HUB_PREVIOUS_RELEASE_IDS),
+        repository,
+    );
+    await privateDraft(created);
+    await appendFile(process.env.GITHUB_OUTPUT, 'confirmed=' + created.id + '\n');
+    console.log('Verified empty, source-bound draft ' + created.id + ' and anonymous denial.');
 } else if (mode === 'resume' || mode === 'resume-reuse') {
     const existing = await draft();
     if (mode === 'resume-reuse') validateReusedMacInventory(existing);
@@ -385,5 +441,5 @@ if (mode === 'create') {
     );
 } else
     throw Error(
-        'Usage: release-draft.mjs create|resume|resume-reuse|stage ARCH|download|reuse ARCH|publish|publish-existing RECEIPT',
+        'Usage: release-draft.mjs create|request|confirm|resume|resume-reuse|stage ARCH|download|reuse ARCH|publish|publish-existing RECEIPT',
     );

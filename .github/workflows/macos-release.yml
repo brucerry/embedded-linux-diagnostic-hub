@@ -3,6 +3,9 @@ name: Stage verified native Mac release
 on:
     workflow_call:
         inputs:
+            draft-id:
+                type: string
+                required: true
             source-ref:
                 type: string
                 default: ''
@@ -86,6 +89,7 @@ jobs:
                   HUB_MAC_SOURCE_SHA: ${{ inputs.source-sha || github.sha }}
                   HUB_MAC_RELEASE_TAG: ${{ inputs.release-tag || github.ref_name }}
                   HUB_STAGING_SCRIPT: ${{ github.workspace }}/scripts/release-draft.mjs
+                  HUB_DRAFT_ID: ${{ inputs.draft-id }}
                   HUB_TOOLING_SHA: ${{ inputs.tooling-ref || github.sha }}
               run: |
                   printf 'App source: %s; release tooling: %s\n' "$HUB_MAC_SOURCE_SHA" "$HUB_TOOLING_SHA"

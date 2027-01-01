@@ -76,12 +76,12 @@ and all five detections for that exact policy.
 
 Store only `reviews/memory/linux-fast.json` on `reviews/v060-fast-<full-commit>`. Its bytes are
 `canonicalRecord({ policy, sha256, review })` with the original one-line JSON string, its lowercase
-digest and the review object. Never commit the signing key. The tag job and Linux dispatch on
-`release/v060-qualified-*` fetch that data without checking it out, verify the pinned memory
-reviewer, and supply both values to the existing runtime and positive fast test. They stop on
-missing or invalid review data even if repository variables are present. The Actions memory artifact
-retains the decision, bytes, digest and execution evidence. The separate same-run installer and
-full-product decisions remain mandatory.
+digest and the review object. Never commit the signing key. The tag job, the v0.6.0 Linux build on
+`main` and Linux dispatch on `release/v060-qualified-*` fetch that data without checking it out,
+verify the pinned memory reviewer, and supply both values to the existing runtime and positive fast
+test. They stop on missing or invalid review data even if repository variables are present. The
+Actions memory artifact retains the decision, bytes, digest and execution evidence. The separate
+same-run installer and full-product decisions remain mandatory.
 
 ## Qualify the held products
 

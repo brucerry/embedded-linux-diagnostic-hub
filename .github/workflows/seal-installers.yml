@@ -1,6 +1,10 @@
 name: Independently review and replay the native installers
 'on':
-    workflow_call: null
+    workflow_call:
+        inputs:
+            draft-id:
+                type: string
+                required: true
 permissions:
     contents: write
     actions: read
@@ -21,6 +25,7 @@ jobs:
                     - darwin-x64
                     - darwin-arm64
         env:
+            HUB_DRAFT_ID: ${{ inputs.draft-id }}
             LANE: ${{ matrix.lane }}
         steps:
             - uses: actions/checkout@v6

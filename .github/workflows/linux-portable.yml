@@ -34,9 +34,10 @@ jobs:
               run: |
                   set -euo pipefail
                   mkdir -p validation/memory
-                  # The tag and its frozen qualification dispatch require signed data. Never
-                  # fall back to repository variables when the decision is missing or invalid.
-                  if [[ "$GITHUB_REF" == refs/tags/v0.6.0 || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/release/v060-qualified-* ) ]]; then
+                  # Never fall back to variables for this tag, its frozen dispatch or 0.6.0 on main.
+                  version=$(node -p 'require("./package.json").version')
+                  if [[ "$GITHUB_REF" == refs/tags/v0.6.0 || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/release/v060-qualified-* ) ]] ||
+                      [[ "$GITHUB_REF" == refs/heads/main && "$version" == 0.6.0 ]]; then
                       node scripts/ci/read-linux-fast-review.mjs
                       export HUB_MEMORY_POLICY_JSON HUB_MEMORY_POLICY_SHA256
                       HUB_MEMORY_POLICY_JSON=$(<validation/memory/linux-fast-policy.json)
