@@ -9,6 +9,7 @@ import { decodeHistoricalProductSources } from './memory-product-96a-sources';
 const supplemental = new Set([
     'gateway/server.ts',
     'src/services/GatewayClient.ts',
+    'electron/automation-activity.ts',
     'electron/capture-host.ts',
     'electron/capture-store.ts',
     'src/features/automation/capture/indexeddb-store.ts',
