@@ -43,3 +43,21 @@ The [December handoff](2026-12/v060-20261229.md) describes release preparation o
 [October notes](2026-10/) cover the Windows metadata pilot and its supporting test fixtures. These
 records reflect the state of the project on their respective dates. For current installation
 instructions see [Downloads](../../downloads.md).
+
+## Verify a Linux memory decision
+
+While main is at version 0.6.0, each new main commit needs its own independent Linux fast review.
+The signed decision for that exact commit lives in a Git note. This lets CI read it after cleanup of
+the temporary review branches. To inspect the decision for a reviewed main commit, run these
+commands in a clean checkout of that commit.
+
+```sh
+commit=$(git rev-parse HEAD)
+ref="refs/notes/diagnostic-hub/linux-fast/$commit"
+git fetch --no-tags origin "$ref"
+git cat-file blob "FETCH_HEAD:$commit"
+```
+
+The CI reader requires exactly one regular file and checks the review signature, source commit,
+tree, fingerprint, policy bytes and scope. The original version workflow uses the review reference
+defined in the tagged checkout. A decision for one commit cannot qualify another.

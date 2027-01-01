@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import test from 'node:test';
 import { canonicalRecord, reviewSubject } from '../scripts/lib/release-review.mjs';
 import {
+    fastReviewLocation,
     fastReviewRef,
     linuxFastSubject,
     verifyLinuxFastDecision,
@@ -19,6 +20,29 @@ const policy = {
     gcMode: 'forced-diagnostic',
 };
 const bytes = Buffer.from(JSON.stringify(policy));
+
+test('Main reads one commit-specific note while version runs keep their pinned review ref', () => {
+    const { commit } = source;
+    assert.deepEqual(fastReviewLocation(commit, 'refs/heads/main'), {
+        ref: 'refs/notes/diagnostic-hub/linux-fast/' + commit,
+        file: commit,
+    });
+    for (const ref of [
+        'refs/tags/v0.6.0',
+        'refs/heads/release/v060-qualified-source',
+        'refs/heads/main-copy',
+        undefined,
+    ]) {
+        assert.deepEqual(fastReviewLocation(commit, ref), {
+            ref: 'refs/heads/reviews/v060-fast-' + commit,
+            file: 'reviews/memory/linux-fast.json',
+        });
+    }
+    for (const invalid of ['HEAD', '', commit + '/extra', '../' + commit]) {
+        assert.throws(() => fastReviewLocation(invalid, 'refs/heads/main'));
+        assert.throws(() => fastReviewLocation(invalid, 'refs/tags/v0.6.0'));
+    }
+});
 
 test('Linux fast review binds the exact bytes to a distinct commit and tree', () => {
     assert.equal(fastReviewRef(source.commit), 'refs/heads/reviews/v060-fast-' + source.commit);
