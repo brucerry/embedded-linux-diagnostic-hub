@@ -173,6 +173,7 @@ export class LaunchCustody {
         browser: { open: false, close: false },
         enable: { sent: 0, replies: 0, errors: 0 },
         offlineHook: { sent: 0, replies: 0, errors: 0 },
+        navigation: { sent: 0, replies: 0, errors: 0 },
         offlineRegistrationFailure: null as {
             phase: string;
             errorClass: string;
@@ -619,7 +620,10 @@ type StartupPause = {
 class MainInspector {
     private sequence = 0;
     private pending = new Map<number, Deferred<any>>();
-    private diagnosticCommands = new Map<number, 'enable' | 'offlineHook' | 'resume'>();
+    private diagnosticCommands = new Map<
+        number,
+        'enable' | 'offlineHook' | 'navigation' | 'resume'
+    >();
     private startup: {
         entry: string;
         scriptId: string | null;
@@ -710,11 +714,13 @@ class MainInspector {
             ? undefined
             : method === 'Runtime.enable'
               ? 'enable'
-              : method === 'Runtime.evaluate' || method === 'Debugger.evaluateOnCallFrame'
+              : method === 'Debugger.evaluateOnCallFrame'
                 ? 'offlineHook'
-                : method === 'Runtime.runIfWaitingForDebugger'
-                  ? 'resume'
-                  : undefined;
+                : method === 'Runtime.evaluate'
+                  ? 'navigation'
+                  : method === 'Runtime.runIfWaitingForDebugger'
+                    ? 'resume'
+                    : undefined;
         if (diagnosticCommand) this.diagnosticCommands.set(id, diagnosticCommand);
         this.link.send({ id, method, params });
         if (diagnosticCommand) this.owner.attachTraffic[diagnosticCommand].sent++;
@@ -928,6 +934,46 @@ export class OwnedDesktop {
         assert(this.owner.child);
         return this.owner.child;
     }
+    // The DevTools socket can open while Electron still has an empty target. Playwright
+    // auto-attaches to existing targets and waits for their initialization. Observe the
+    // first committed app document through the same main process before that handshake.
+    private async waitForPackagedNavigation(main: MainInspector, until: number) {
+        const pid = this.process().pid;
+        assert(pid && Number.isSafeInteger(pid));
+        for (;;) {
+            this.owner.active();
+            const observed = await main.evaluate(({ app, BrowserWindow }) => {
+                if (!app.isPackaged) throw Error('unpackaged-main');
+                const windows = app.isReady() ? BrowserWindow.getAllWindows() : [];
+                if (windows.length > 1) throw Error('ambiguous-main-window');
+                const contents = windows[0]?.webContents;
+                if (contents?.isDestroyed() || contents?.isCrashed())
+                    throw Error('lost-main-window');
+                const url = contents?.getURL();
+                if (url && url !== 'about:blank' && url !== 'app://bundle/index.html')
+                    throw Error('unexpected-main-navigation');
+                return {
+                    pid: process.pid,
+                    loaded: url === 'app://bundle/index.html' && !contents.isLoadingMainFrame(),
+                };
+            });
+            assert.equal(observed.pid, pid, 'Main process changed during navigation');
+            assert.equal(typeof observed.loaded, 'boolean');
+            if (observed.loaded) return;
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                await this.owner.wait(
+                    new Promise<void>((resolve) => {
+                        timer = setTimeout(resolve, 50);
+                    }),
+                    'packaged-navigation',
+                    until,
+                );
+            } finally {
+                if (timer) clearTimeout(timer);
+            }
+        }
+    }
     async attach() {
         this.owner.active();
         assert(this.owner.child);
@@ -972,6 +1018,12 @@ export class OwnedDesktop {
                 'browser-endpoint',
                 until,
             );
+            if (this.options.offline)
+                await this.owner.wait(
+                    this.waitForPackagedNavigation(this.main, until),
+                    'packaged-navigation-ready',
+                    until,
+                );
             this.browserLink = new LocalSocket(
                 this.owner,
                 url,
