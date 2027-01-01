@@ -61,3 +61,9 @@ git cat-file blob "FETCH_HEAD:$commit"
 The CI reader requires exactly one regular file and checks the review signature, source commit,
 tree, fingerprint, policy bytes and scope. The original version workflow uses the review reference
 defined in the tagged checkout. A decision for one commit cannot qualify another.
+
+The consolidation used separate [calibration](checks/v060-merge-calibration.yml) and
+[trial](checks/v060-merge-reviewed-trial.yml) workflows from commit
+`05ac68f5f1e7991224858547bfa6e11d146d137c`. Both recipes read the exact commit and tree from the
+diagnostic branch name. The trial also pins the digest of the independently reviewed policy bytes.
+These copies are for reference and do not register additional workflows on main.
