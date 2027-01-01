@@ -75,7 +75,9 @@ function install() {
             if (!fiber || seen.has(fiber)) return;
             if (seen.size > 24000) throw Error('Unbounded React tree.');
             seen.add(fiber);
-            if (fiber.tag === 0) {
+            // React renders memo(SerialResults) as a SimpleMemoComponent (15).
+            // Its real capture store lives on that fiber, alongside ordinary function components (0).
+            if (fiber.tag === 0 || fiber.tag === 15) {
                 const props = fiber.memoizedProps ?? {};
                 const hooks = [];
                 for (let h = fiber.memoizedState; h; h = h.next) {
