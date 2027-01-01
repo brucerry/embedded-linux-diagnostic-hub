@@ -42,7 +42,12 @@ class RendererObserverSocket extends EventTarget {
 
     constructor(url: string) {
         super();
-        this.client = new WebSocketClient(url, { perMessageDeflate: false });
+        // Playwright installs lifecycle listeners after its frame-tree promise resolves.
+        // Give each CDP frame its own task, even when several arrive in one TCP read.
+        this.client = new WebSocketClient(url, {
+            perMessageDeflate: false,
+            allowSynchronousEvents: false,
+        });
         this.client.once('upgrade', ({ socket }) => {
             this.descriptor = socket;
             socket.once('close', (hadError) => this.descriptorClosed.resolve(hadError));

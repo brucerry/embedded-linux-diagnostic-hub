@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { StringDecoder } from 'node:string_decoder';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import { Receiver } from 'ws';
 import { readFileSync } from 'node:fs';
 import { runMacNativeCLI, finishMacNativeEntry } from './macos-installer-native-cli.mjs';
 import {
@@ -1246,7 +1247,7 @@ const ownerSource = readFileSync(
     new URL('./fixtures/macos-native-owned.ts', import.meta.url),
     'utf8',
 );
-function inertOwnerExports(now = () => 0) {
+function inertOwnerExports(now = () => 0, client) {
     const exports = {};
     const inertFS = { realpathSync: (file) => file };
     const require = (name) => {
@@ -1255,6 +1256,7 @@ function inertOwnerExports(now = () => 0) {
         if (name === 'node:path') return path;
         if (name === 'node:string_decoder') return { StringDecoder };
         if (name === 'node:url') return { pathToFileURL };
+        if (name === 'ws' && client) return client;
         if (name === 'ws')
             return class {
                 constructor() {
@@ -1284,24 +1286,84 @@ function inertOwnerExports(now = () => 0) {
             esModuleInterop: true,
         },
     });
-    vm.runInNewContext(compiled.outputText, {
-        exports,
-        require,
-        Buffer,
-        URL,
-        Date,
-        EventTarget,
-        performance: { now },
-        setTimeout,
-        clearTimeout,
-        WebSocket: class {
-            constructor() {
-                throw Error('network prohibited');
-            }
+    vm.runInNewContext(
+        compiled.outputText + '\nexports.openRenderer = fixedAttach.rendererSocket;',
+        {
+            exports,
+            require,
+            Buffer,
+            URL,
+            Date,
+            EventTarget,
+            Event,
+            MessageEvent,
+            performance: { now },
+            setTimeout,
+            clearTimeout,
+            WebSocket: class {
+                constructor() {
+                    throw Error('network prohibited');
+                }
+            },
         },
-    });
+    );
     return exports;
 }
+test('coalesced renderer replies let Playwright install its load listener before the next event', async () => {
+    // A frame-tree reply and a lifecycle notification can occupy one TCP read. Use
+    // the configured ws receiver without a server or any network connection.
+    let input;
+    class LocalClient extends EventEmitter {
+        constructor(_url, options) {
+            super();
+            assert.equal(options.perMessageDeflate, false);
+            input = new Receiver({ ...options, isServer: false });
+            input.on('message', (body) => this.emit('message', { data: body.toString() }));
+        }
+        addEventListener(name, fn) {
+            this.on(name, fn);
+        }
+    }
+    const { openRenderer } = inertOwnerExports(undefined, LocalClient);
+    const socket = openRenderer('inert');
+    const order = [];
+    let reply;
+    async function getFrameTree() {
+        return new Promise((resolve) => {
+            reply = resolve;
+        });
+    }
+    const installed = getFrameTree().then(() => order.push('listener'));
+    socket.addEventListener('message', ({ data }) => {
+        const msg = JSON.parse(data);
+        if (msg.id === 1) {
+            order.push('frame');
+            reply(msg.result);
+        } else {
+            void Promise.resolve().then(() => order.push(msg.method));
+        }
+    });
+    const frames = [
+        { id: 1, result: {} },
+        { method: 'Page.lifecycleEvent', params: { name: 'load' } },
+        { method: 'Runtime.executionContextCreated' },
+    ].map((message) => {
+        const body = Buffer.from(JSON.stringify(message));
+        assert.ok(body.length < 126);
+        return Buffer.concat([Buffer.from([0x81, body.length]), body]);
+    });
+    await new Promise((resolve, reject) => {
+        input.once('error', reject);
+        input.end(Buffer.concat(frames), resolve);
+    });
+    await installed;
+    assert.deepEqual(order, [
+        'frame',
+        'listener',
+        'Page.lifecycleEvent',
+        'Runtime.executionContextCreated',
+    ]);
+});
 test('actual adapted owner launch uses paused loopback inspector and injected child only', () => {
     const { OwnedDesktop } = inertOwnerExports();
     let observed;
