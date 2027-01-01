@@ -260,6 +260,9 @@ test(
                     clear() {
                         clears++;
                     },
+                    async disconnectDesktop() {
+                        assert.fail('A failed connection never owns an established terminal.');
+                    },
                     async joinCleanup() {
                         joins++;
                         if (preparationFailure || joins === 2) throw cleanup;

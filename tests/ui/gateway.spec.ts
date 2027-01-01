@@ -95,6 +95,13 @@ test('website heartbeat preserves paused sessions and page exit releases SSH', a
         });
         await page.getByRole('switch', { name: 'Live updates' }).click();
         const authenticationCount = gateway.authentications();
+        // The shell opens in the background when collection completes. Advancing the
+        // browser clock by a minute before its real response also fires its 30s deadline.
+        await expect(
+            page
+                .locator('[aria-label="Connected device terminal"]')
+                .getByRole('status', { includeHidden: true }),
+        ).toHaveText('Ready');
         const heartbeat = page.waitForRequest(
             (request) => request.url().endsWith('/heartbeat') && request.method() === 'POST',
         );

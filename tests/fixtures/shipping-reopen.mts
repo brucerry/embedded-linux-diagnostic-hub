@@ -183,7 +183,32 @@ export async function shippingReopen(
             cleared,
             exits,
         };
-    } finally {
-        if (instance) await instance.close();
+    } catch (failure) {
+        // retire() has already relinquished the instance if a close is in progress.
+        // For an earlier failure, join once and retain both causes if that join fails.
+        if (instance) {
+            try {
+                await instance.close();
+            } catch (cleanup) {
+                const location = (error: unknown) =>
+                    (error instanceof Error &&
+                        error.stack
+                            ?.split('\n')
+                            .slice(1)
+                            .join('\n')
+                            .match(/(?:tests|scripts)[\\/][a-zA-Z0-9.\\/_-]+:\d+:\d+/)?.[0]) ||
+                    'unknown';
+                throw new AggregateError(
+                    [failure, cleanup],
+                    'Reopen failed at ' +
+                        location(failure) +
+                        '. Cleanup also failed at ' +
+                        location(cleanup) +
+                        '.',
+                    { cause: failure },
+                );
+            }
+        }
+        throw failure;
     }
 }

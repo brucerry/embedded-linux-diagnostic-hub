@@ -12,6 +12,7 @@ import {
 interface ConnectionPorts {
     assertCanReplaceConnection?(): void;
     clear(): void;
+    disconnectDesktop(): Promise<void>;
     joinCleanup(): Promise<void>;
 }
 export interface ConnectionAttemptSnapshot {
@@ -132,12 +133,19 @@ export class DesktopConnectionAttempts {
 
     private retire(attempt: Attempt): Promise<void> {
         if (attempt.retirement) return attempt.retirement;
-        attempt.controller.abort();
         const started = attempt.started;
+        const established = started && !attempt.pending;
+        attempt.controller.abort();
         const task = Promise.resolve().then(async () => {
             const failures = started
                 ? await settleCleanup([
-                      { stage: 'connection-disconnect', run: () => this.ports.clear() },
+                      {
+                          stage: 'connection-disconnect',
+                          // A renderer reload can interrupt a live PTY. Let its close travel on
+                          // the captured transport. Pending handshakes still abort immediately.
+                          run: () =>
+                              established ? this.ports.disconnectDesktop() : this.ports.clear(),
+                      },
                   ])
                 : [];
             // Join the raw operation, not done (which itself waits for this retirement).
