@@ -1,0 +1,66 @@
+name: Exercise Automation and captured command results on each desktop platform
+permissions:
+    contents: read
+jobs:
+    test:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: c0d2e279152d032734a69535c15719d0e6b0f1c6
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ matrix.node }}
+                  package-manager-cache: false
+            - name: Require the exact source tree and native runner
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = c0d2e279152d032734a69535c15719d0e6b0f1c6
+                  test "$(git rev-parse HEAD^{tree})" = bb6f83a16c5055339faf4015d50faeb4799edd51
+                  test "$(node -p 'process.platform+"-"+process.arch')" = "${{ matrix.environment }}"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  if [ "$RUNNER_OS" = Linux ]; then npx --no-install playwright install --with-deps chromium; else npx --no-install playwright install chromium; fi
+                  mkdir -p validation/flow
+            - name: Run unchanged browser and timer checks
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: validation/flow/primary.json
+              run:
+                  npm run test:e2e -- '(automation|capture-|console-|serial-capture-)' --workers=1
+                  --reporter=list,json
+            - name: Confirm the source remained unchanged
+              if: ${{ !cancelled() }}
+              run: git diff HEAD --exit-code
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: automation-results-${{ matrix.environment }}
+                  path: validation/flow
+                  if-no-files-found: error
+                  retention-days: 14
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: windows-latest
+                      environment: win32-x64
+                      node: '24'
+                    - runner: macos-15
+                      environment: darwin-arm64
+                      node: '24'
+                    - runner: macos-15-intel
+                      environment: darwin-x64
+                      node: '24'
+                    - runner: ubuntu-22.04
+                      environment: linux-x64
+                      node: 24.22.2
+        defaults:
+            run:
+                shell: bash
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-platform-ui-c0d2e27
