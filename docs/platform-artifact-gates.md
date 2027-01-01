@@ -29,6 +29,32 @@ and descriptor schema. The Windows packager compares the selected application ag
    including source, metadata and checksums. Both Mac runners then check the public install command.
    Record any download failure separately from the results observed before publication.
 
+## Creating the private draft
+
+The draft job first checks that the release tag has no existing release or draft. It requests an
+empty, unpublished release from GitHub. If GitHub explicitly denies the integration permission to
+create the draft (HTTP 403) without a rate-limit signal, the job can wait up to 15 minutes for the
+repository owner to supply a new empty draft. No maintainer credential is shared with the runner. A
+denial never satisfies a release gate.
+
+Only act when the **Await a new empty draft from a release maintainer** step is running in the first
+tag-push attempt of `release.yml` in `brucerry/embedded-linux-diagnostic-hub`. Check the remote tag,
+exact source commit and run ID. Confirm that no release or draft for the tag exists. Create one
+empty draft with the title and tag `v0.6.0`, `target_commitish` set to the full commit SHA, `draft`
+set to true and `prerelease` set to false. Use this exact body with the full commit and numeric run
+ID substituted and no trailing newline.
+
+```text
+Diagnostic Hub guarded draft; source=<commit>; tag=v0.6.0; run=<run-id>; attempt=1
+```
+
+Do not attach assets or publish from the maintainer session. The job checks the authenticated
+listing and release ID, rejects preloaded assets, and verifies anonymous denial against a public
+control before either Mac build can start. The ID must be absent from the initial release listing.
+For a maintainer-supplied draft, the author must be the repository owner. All subsequent draft
+operations check the confirmed ID and the same source and run marker. The workflow alone stages
+packages and publishes after all required checks.
+
 ## Required installer qualification inputs
 
 The workflow `seal-installers.yml` collects the exact package records and raw observations from

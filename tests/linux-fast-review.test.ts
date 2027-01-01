@@ -80,8 +80,12 @@ test('Linux v0.6.0 replaces both variable inputs from the signed decision before
     );
     const parts = [
         'set -euo pipefail',
+        'version=$(node -p',
+        'require("./package.json").version',
         '"$GITHUB_REF" == refs/tags/v0.6.0',
         'refs/heads/release/v060-qualified-*',
+        '"$GITHUB_REF" == refs/heads/main',
+        '"$version" == 0.6.0',
         'node scripts/ci/read-linux-fast-review.mjs\n',
         'HUB_MEMORY_POLICY_JSON=$(<validation/memory/linux-fast-policy.json)',
         'HUB_MEMORY_POLICY_SHA256=$(<validation/memory/linux-fast-policy.sha256)',

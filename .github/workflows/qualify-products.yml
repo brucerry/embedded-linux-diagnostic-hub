@@ -2,10 +2,14 @@ name: Review and enforce full-product retention on the frozen artifacts
 'on':
     workflow_call:
         inputs:
+            draft-id:
+                type: string
+                default: ''
             family:
                 required: true
                 type: string
 env:
+    HUB_DRAFT_ID: ${{ inputs.draft-id }}
     HUB_CANDIDATE: ${{ github.sha }}
     HUB_PRODUCT_FAMILY: ${{ inputs.family }}
 jobs:

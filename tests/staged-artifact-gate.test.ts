@@ -507,7 +507,7 @@ test('workflow orders exact staged native gates before publication and public UR
         );
     assert.match(
         workflow,
-        /installer-receipts:\s+needs: \[website, observe-windows-installers, observe-linux-installers, macos\]/,
+        /installer-receipts:\s+needs:\s*\[\s*website,\s*observe-windows-installers,\s*observe-linux-installers,\s*macos,\s*draft,?\s*\]/,
     );
     const preparation = await readFile('.github/workflows/seal-installers.yml', 'utf8');
     for (const required of [

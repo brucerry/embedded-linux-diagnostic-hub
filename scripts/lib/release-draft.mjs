@@ -13,7 +13,10 @@ export function requireOwnedDraft(release, { tag, commit, marker }) {
     assert.equal(release.tag_name, tag);
     assert.equal(release.draft, true, 'Never modify a published release.');
     assert.equal(release.target_commitish, commit);
-    assert.ok(release.body.includes(marker), 'Draft does not belong to this source.');
+    assert.ok(
+        tag === 'v0.6.0' ? release.body === marker : release.body.includes(marker),
+        'Draft does not belong to this source and release run.',
+    );
     assert.ok(Number.isSafeInteger(release.id));
     return release;
 }
@@ -23,6 +26,105 @@ export function selectOwnedDraft(releases, context) {
     const matches = releases.filter((release) => release.tag_name === context.tag);
     assert.equal(matches.length, 1, 'Expected exactly one existing release for this tag.');
     return requireOwnedDraft(matches[0], context);
+}
+
+// A draft requested for the first tag attempt must never be borrowed from a
+// different run, even if that run used the very same Git commit.
+export function firstAttemptMarker(marker, env) {
+    assert.equal(env.GITHUB_ACTIONS, 'true');
+    assert.equal(env.GITHUB_REPOSITORY, 'brucerry/embedded-linux-diagnostic-hub');
+    assert.equal(env.GITHUB_EVENT_NAME, 'push');
+    assert.equal(env.GITHUB_REF, 'refs/tags/v0.6.0');
+    assert.equal(env.GITHUB_RUN_ATTEMPT, '1');
+    assert.match(env.GITHUB_RUN_ID, /^[1-9]\d{0,24}$/);
+    return marker + '; run=' + env.GITHUB_RUN_ID + '; attempt=1';
+}
+
+// Never treat a throttle, transport problem, or arbitrary response as a request
+// for a maintainer. Do not print potentially sensitive GitHub error bodies.
+export async function draftPermissionDenied(response) {
+    if (
+        response.status !== 403 ||
+        response.headers.has('retry-after') ||
+        response.headers.get('x-ratelimit-remaining') === '0' ||
+        !response.body
+    )
+        return false;
+    const reader = response.body.getReader();
+    try {
+        const chunks = [];
+        let bytes = 0;
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > 4096) return false;
+            chunks.push(value);
+        }
+        const message = JSON.parse(
+            new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)),
+        ).message;
+        return message === 'Resource not accessible by integration';
+    } catch {
+        return false;
+    } finally {
+        await reader.cancel();
+    }
+}
+
+export function requireConfirmedDraft(release, context, id) {
+    requireOwnedDraft(release, context);
+    if (context.tag === 'v0.6.0') {
+        assert.match(id, /^[1-9]\d*$/);
+        assert.equal(String(release.id), id, 'Confirmed draft ID changed.');
+    }
+    return release;
+}
+
+export function requireNewDraftId(created, expected, previous, repository) {
+    assert.ok(Array.isArray(previous));
+    assert.ok(previous.every((id) => Number.isSafeInteger(id) && id > 0));
+    assert.ok(!previous.includes(created.id), 'A previously existing release cannot be reused.');
+    if (expected !== 'awaiting') {
+        assert.equal(String(created.id), expected);
+        return;
+    }
+    assert.equal(repository.id, 1405501450);
+    assert.equal(repository.owner.type, 'User');
+    assert.equal(repository.owner.login, 'brucerry');
+    assert.equal(repository.owner.id, 88369201);
+    assert.equal(created.author.type, 'User');
+    assert.equal(
+        created.author.id,
+        repository.owner.id,
+        'Only the repository owner can supply the draft.',
+    );
+}
+
+export function requireEmptyDraft(release, context) {
+    requireOwnedDraft(release, context);
+    assert.ok(release.id > 0);
+    assert.equal(release.name, context.tag);
+    assert.equal(release.published_at, null);
+    assert.equal(release.prerelease, false);
+    assert.deepEqual(release.assets, []);
+    return release;
+}
+
+// Only an empty draft can be supplied by a release maintainer. The job token
+// itself must be able to read it by ID and verify its privacy before any build
+// can use it. An ambiguous listing or an unexpected draft fails immediately.
+export async function confirmNewDraft(context, list, read, wait) {
+    for (let attempt = 0; attempt <= 60; attempt++) {
+        if (attempt) await wait(15000);
+        const releases = await list();
+        if (!releases.some((r) => r.tag_name === context.tag)) continue;
+        const selected = requireEmptyDraft(selectOwnedDraft(releases, context), context);
+        const current = requireEmptyDraft(await read(selected.id), context);
+        assert.equal(current.id, selected.id);
+        return current;
+    }
+    throw Error('The requested private draft did not become available.');
 }
 export async function listAllReleases(readPage) {
     const releases = [];
