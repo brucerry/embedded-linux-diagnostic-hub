@@ -1,5 +1,5 @@
-import StoredSerialResults from './capture/StoredSerialResults';
-import StoredConsoleResults from './capture/StoredConsoleResults';
+import SerialResults from './capture/StoredSerialResults';
+import ConsoleResults from './capture/StoredConsoleResults';
 import type { ConsoleResultsAdmission } from './capture/use-console-results';
 import { openCaptureRepository } from './capture/repository';
 import { serialCaptureBackend } from './capture/serial-backend';
@@ -65,6 +65,8 @@ interface ManualClockSample {
     username: string | undefined;
     connected: boolean;
 }
+const StoredSerialResults = memo(SerialResults);
+const StoredConsoleResults = memo(ConsoleResults);
 const GUIDE_STEPS = ['Connection', 'Commands', 'Timing', 'Review & Run'];
 const step = (): CommandStep => ({
     id: crypto.randomUUID(),
@@ -149,7 +151,7 @@ export default function AutomationPage(props: Props) {
         [repeatSeconds, setRepeatSeconds] = useState('10'),
         [scheduled, setScheduled] = useState(false),
         [date, setDate] = useState(''),
-        [zone, setZone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone),
+        [zone, setZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
         [offset, setOffset] = useState(''),
         [clockKind, setClockKind] = useState<'local' | 'device'>('local');
     const [referenceTick, setReferenceTick] = useState(Date.now());
@@ -849,6 +851,61 @@ export default function AutomationPage(props: Props) {
             window.removeEventListener('dragover', trackPointer, true);
             clearInterval(dragScroll.current.timer);
         };
+    }, []);
+    // Live progress can change many times between draft edits. Rebuild the
+    // escaped commands only when the displayed input or its encoding changes.
+    const commandPreview = useMemo(
+        () =>
+            steps
+                .filter((s) => s.enabled)
+                .map((s) => (
+                    <div key={s.id}>
+                        <strong>
+                            {s.name || 'Step ' + (steps.indexOf(s) + 1)} · delay {s.delaySeconds}s
+                        </strong>
+                        <pre>
+                            {JSON.stringify(
+                                s.command +
+                                    (transport === 'serial'
+                                        ? {
+                                              none: '',
+                                              CR: '\r',
+                                              LF: '\n',
+                                              CRLF: '\r\n',
+                                          }[ending]
+                                        : sshMode === 'console'
+                                          ? '\r'
+                                          : ''),
+                            )}
+                        </pre>
+                        {transport === 'ssh' && sshMode === 'console' && (
+                            <small className="automation-note">
+                                {s.ssh?.intent === 'send-enter' ? 'Send Enter' : 'Script + CR'} ·{' '}
+                                {(s.ssh?.completion?.role ?? 'shell-prompt') === 'shell-prompt'
+                                    ? 'Shell prompt'
+                                    : 'Intermediate input prompt'}{' '}
+                                ·{' '}
+                                {JSON.stringify(
+                                    s.ssh?.completion?.literals ?? consolePrompts.split(/\r?\n/),
+                                )}
+                            </small>
+                        )}
+                    </div>
+                )),
+        [steps, transport, ending, sshMode, consolePrompts],
+    );
+    // The ownership set, current runner and latest parent callback live in refs.
+    // Keep the listeners stable between catalog updates, including during cleanup.
+    const captureBusy = useMemo(() => {
+        const listener = (owner: 'serial' | 'ssh' | 'console') => (value: boolean) => {
+            if (value) captureOwners.current.add(owner);
+            else captureOwners.current.delete(owner);
+            setCaptureActionBusy(captureOwners.current.size > 0);
+            latest.current.onBusy(
+                captureOwners.current.size > 0 || Boolean(runner.current?.busy) || arming.current,
+            );
+        };
+        return { serial: listener('serial'), ssh: listener('ssh'), console: listener('console') };
     }, []);
     let reference = 'Unavailable';
     try {
@@ -1764,48 +1821,7 @@ export default function AutomationPage(props: Props) {
                                 : 'one flow'}{' '}
                             · timeout {timeout}s
                         </p>
-                        {steps
-                            .filter((s) => s.enabled)
-                            .map((s) => (
-                                <div key={s.id}>
-                                    <strong>
-                                        {s.name || 'Step ' + (steps.indexOf(s) + 1)} · delay{' '}
-                                        {s.delaySeconds}s
-                                    </strong>
-                                    <pre>
-                                        {JSON.stringify(
-                                            s.command +
-                                                (transport === 'serial'
-                                                    ? {
-                                                          none: '',
-                                                          CR: '\r',
-                                                          LF: '\n',
-                                                          CRLF: '\r\n',
-                                                      }[ending]
-                                                    : sshMode === 'console'
-                                                      ? '\r'
-                                                      : ''),
-                                        )}
-                                    </pre>
-                                    {transport === 'ssh' && sshMode === 'console' && (
-                                        <small className="automation-note">
-                                            {s.ssh?.intent === 'send-enter'
-                                                ? 'Send Enter'
-                                                : 'Script + CR'}{' '}
-                                            ·{' '}
-                                            {(s.ssh?.completion?.role ?? 'shell-prompt') ===
-                                            'shell-prompt'
-                                                ? 'Shell prompt'
-                                                : 'Intermediate input prompt'}{' '}
-                                            ·{' '}
-                                            {JSON.stringify(
-                                                s.ssh?.completion?.literals ??
-                                                    consolePrompts.split(/\r?\n/),
-                                            )}
-                                        </small>
-                                    )}
-                                </div>
-                            ))}
+                        {commandPreview}
                         <small className="automation-note">
                             {transport === 'ssh' && sshMode === 'console'
                                 ? 'Escapes show the exact console request. One owned shell spans every step and repeat. Prompt observation does not establish an exit status.'
@@ -1909,16 +1925,7 @@ export default function AutomationPage(props: Props) {
                 epoch={catalogRevision}
                 headingRef={resultsHeading}
                 headerOffset={headerOffset}
-                onBusy={(value) => {
-                    if (value) captureOwners.current.add('serial');
-                    else captureOwners.current.delete('serial');
-                    setCaptureActionBusy(captureOwners.current.size > 0);
-                    latest.current.onBusy(
-                        captureOwners.current.size > 0 ||
-                            Boolean(runner.current?.busy) ||
-                            arming.current,
-                    );
-                }}
+                onBusy={captureBusy.serial}
             />
             <StoredSerialResults
                 transport="ssh"
@@ -1927,16 +1934,7 @@ export default function AutomationPage(props: Props) {
                 epoch={catalogRevision}
                 headingRef={resultsHeading}
                 headerOffset={headerOffset}
-                onBusy={(value) => {
-                    if (value) captureOwners.current.add('ssh');
-                    else captureOwners.current.delete('ssh');
-                    setCaptureActionBusy(captureOwners.current.size > 0);
-                    latest.current.onBusy(
-                        captureOwners.current.size > 0 ||
-                            Boolean(runner.current?.busy) ||
-                            arming.current,
-                    );
-                }}
+                onBusy={captureBusy.ssh}
             />
             <StoredConsoleResults
                 admissionRef={consoleResultsAdmission}
@@ -1945,16 +1943,7 @@ export default function AutomationPage(props: Props) {
                 epoch={catalogRevision}
                 headingRef={resultsHeading}
                 headerOffset={headerOffset}
-                onBusy={(value) => {
-                    if (value) captureOwners.current.add('console');
-                    else captureOwners.current.delete('console');
-                    setCaptureActionBusy(captureOwners.current.size > 0);
-                    latest.current.onBusy(
-                        captureOwners.current.size > 0 ||
-                            Boolean(runner.current?.busy) ||
-                            arming.current,
-                    );
-                }}
+                onBusy={captureBusy.console}
             />
             {transport === 'ssh' && rows.length > 0 && (
                 <>
