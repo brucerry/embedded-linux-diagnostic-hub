@@ -1,0 +1,88 @@
+name: Collect Linux fast calibration evidence for the frozen candidate
+
+on:
+    push:
+        branches: ['ci/v060-linux-fast-calibration-2ec2495']
+
+permissions:
+    contents: read
+    actions: read
+
+concurrency:
+    group: v060-stock-linux-fast-memory
+    cancel-in-progress: false
+
+jobs:
+    memory:
+        if: >-
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.event_name ==
+            'push' && github.ref == 'refs/heads/ci/v060-linux-fast-calibration-2ec2495' &&
+            github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt
+            == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 95
+        env:
+            TARGET_COMMIT: 2ec2495a660d9e9872d06652772746c98c156260
+            TARGET_TREE: ceddd776d0a8601cebfe570093a249fdd9573fa4
+            TARGET_MODE: 'calibration'
+        steps:
+            - name: Require a completed candidate commit and tree before checkout
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  if ! [[ "$TARGET_COMMIT" =~ ^[0-9a-f]{40}$ && "$TARGET_TREE" =~ ^[0-9a-f]{40}$ ]]; then
+                      echo 'Pin the completed candidate commit and tree before collecting calibration.' >&2
+                      exit 1
+                  fi
+            - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+              with:
+                  ref: ${{ env.TARGET_COMMIT }}
+                  persist-credentials: false
+            - name: Confirm the exact candidate and hosted runner
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = "$TARGET_COMMIT"
+                  test "$(git rev-parse 'HEAD^{tree}')" = "$TARGET_TREE"
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
+                  test "${ImageOS:-}" = ubuntu22
+                  mkdir -p validation/memory/exact-fast
+                  node -e 'const e=process.env; console.log(JSON.stringify({commit:e.TARGET_COMMIT,tree:e.TARGET_TREE,mode:e.TARGET_MODE,workflowCommit:e.GITHUB_SHA,workflowRef:e.GITHUB_REF,runId:e.GITHUB_RUN_ID,runAttempt:e.GITHUB_RUN_ATTEMPT,image:e.ImageOS,imageVersion:e.ImageVersion}));' > validation/memory/exact-fast/hosted-source.json
+            - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+              with:
+                  node-version: '24.22.2'
+                  cache: npm
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name: Capture the stock identity on both sides of ordinary verification
+              timeout-minutes: 28
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  test "$(node -p 'process.versions.node')" = 24.22.2
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/exact-fast/identity-before.json
+                  npm run verify
+                  test -z "$(git status --porcelain --untracked-files=all)"
+                  node scripts/memory-runtime.mjs --entry=identity --identity-for=fast --out=validation/memory/exact-fast/identity-after.json
+                  cmp validation/memory/exact-fast/identity-before.json validation/memory/exact-fast/identity-after.json
+            - name: Collect ten stock sampled and unsampled fast pairs
+              timeout-minutes: 50
+              run: >-
+                  node scripts/memory-runtime.mjs --entry=calibrate --profile=fast
+                  --out=validation/memory/exact-fast/pairs
+            - name: Collect five provisional retention controls for independent review
+              timeout-minutes: 12
+              run: >-
+                  node scripts/memory-runtime.mjs --entry=negative
+                  --controls=js,buffer,listener,timer,pin
+                  --out=validation/memory/exact-fast/negative
+            - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+              if: always()
+              with:
+                  name: v060-linux-fast-calibration-${{ github.run_id }}-${{ github.run_attempt }}
+                  path: |
+                      validation/memory/exact-fast/
+                      validation/memory-runtime/
+                  if-no-files-found: error
+                  retention-days: 30
