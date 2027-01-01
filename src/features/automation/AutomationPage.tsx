@@ -110,6 +110,16 @@ const SetupStageFields = memo(
     },
     (previous, next) => previous.hidden && next.hidden,
 );
+// Keep the controls mounted during execution. Progress notifications need not
+// rebuild a hidden panel. Visiting it or ending the run refreshes its children
+// in the same render, before the existing validation and focus effects.
+const SetupPanel = memo(
+    function SetupPanel({ children }: { defer: boolean; children(): ReactNode }) {
+        return children();
+    },
+    (previous, next) => previous.defer && next.defer,
+);
+
 export default function AutomationPage(props: Props) {
     const validationId = useId(),
         pageRef = useRef<HTMLElement>(null);
@@ -135,7 +145,7 @@ export default function AutomationPage(props: Props) {
             guideHeading.current?.scrollIntoView({ block: 'nearest' });
         }
     }, [guideStep]);
-    const [steps, setSteps] = useState<CommandStep[]>([step()]),
+    const [steps, setSteps] = useState<CommandStep[]>(() => [step()]),
         [transport, setTransport] = useState<'ssh' | 'serial'>('ssh');
     const [sshMode, setSshMode] = useState<SshExecutionMode>('independent-script'),
         [consolePrompts, setConsolePrompts] = useState('');
@@ -1079,137 +1089,166 @@ export default function AutomationPage(props: Props) {
                     role="group"
                     aria-label="Connection"
                 >
-                    {' '}
-                    <div className="automation-toolbar">
-                        {!connected && (
-                            <button
-                                className="button secondary"
-                                onClick={transport === 'ssh' ? props.onConnect : props.onSerial}
-                            >
-                                {transport === 'ssh' ? 'Connect SSH' : 'Serial controls'}
-                            </button>
-                        )}
-                        <label>
-                            Transport
-                            <select
-                                aria-label="Automation transport"
-                                value={transport}
-                                onChange={(e) =>
-                                    changeTransport(e.target.value as 'ssh' | 'serial')
-                                }
-                            >
-                                <option value="ssh">SSH</option>
-                                <option value="serial">Serial</option>
-                            </select>
-                        </label>
-                        <span className="automation-session" id="automation-connection-state">
-                            {connected
-                                ? 'Connected · ' +
-                                  (transport === 'ssh'
-                                      ? props.target?.endpoint
-                                      : serialStatus.label)
-                                : 'Disconnected'}
-                        </span>
-                    </div>
-                    {transport === 'ssh' && (
-                        <div className="automation-fields">
-                            <label>
-                                SSH execution mode
-                                <select
-                                    aria-label="SSH execution mode"
-                                    value={sshMode}
-                                    onChange={(event) =>
-                                        setSshMode(event.target.value as SshExecutionMode)
-                                    }
-                                >
-                                    <option value="independent-script">Independent script</option>
-                                    <option value="console">Persistent console</option>
-                                </select>
-                            </label>
-                            {sshMode === 'console' && (
-                                <label>
-                                    Shell prompt alternatives (one per line)
-                                    <textarea
-                                        aria-label="SSH shell prompt alternatives"
-                                        {...fieldProps('console-prompts', true)}
-                                        rows={2}
-                                        value={consolePrompts}
-                                        spellCheck={false}
-                                        onChange={(event) => setConsolePrompts(event.target.value)}
-                                    />
-                                    {fieldError('console-prompts')}
-                                    <small className="automation-note">
-                                        Used for initial readiness and steps without an override.
-                                        Enter every expected prompt, including changes after cd.
-                                        Prompt observation does not establish an exit code.
-                                    </small>
-                                </label>
-                            )}
-                            {sshMode === 'console' && !props.transport?.automationConsole && (
-                                <p role="status" className="automation-warning">
-                                    Update the desktop app or gateway to enable persistent console
-                                    capture.
-                                </p>
-                            )}
-                        </div>
-                    )}
-                    <div className="automation-fields automation-serial-fields">
-                        {' '}
-                        {transport === 'serial' && (
+                    <SetupPanel defer={running && guideStep !== 0}>
+                        {() => (
                             <>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Append line ending{' '}
-                                        {steps.some((s) => s.enterOnly) && <RequiredMark />}
-                                    </span>
-                                    <select
-                                        aria-label="Serial automation line ending"
-                                        {...fieldProps(
-                                            'ending',
-                                            steps.some((s) => s.enterOnly),
-                                        )}
-                                        value={ending}
-                                        onChange={(e) => setEnding(e.target.value as typeof ending)}
-                                    >
-                                        {['none', 'CR', 'LF', 'CRLF'].map((x) => (
-                                            <option key={x}>{x}</option>
-                                        ))}
-                                    </select>
-                                    {fieldError('ending')}
-                                </label>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Completion prompt <RequiredMark />
-                                    </span>
-                                    <input
-                                        aria-label="Serial completion prompt"
-                                        {...fieldProps('prompt', true)}
-                                        value={prompt}
-                                        onChange={(e) => setPrompt(e.target.value)}
-                                    />
-                                    {fieldError('prompt')}
-                                </label>
-                                <details className="automation-more">
-                                    <summary>Advanced device timestamp extraction</summary>{' '}
+                                {' '}
+                                <div className="automation-toolbar">
+                                    {!connected && (
+                                        <button
+                                            className="button secondary"
+                                            onClick={
+                                                transport === 'ssh'
+                                                    ? props.onConnect
+                                                    : props.onSerial
+                                            }
+                                        >
+                                            {transport === 'ssh'
+                                                ? 'Connect SSH'
+                                                : 'Serial controls'}
+                                        </button>
+                                    )}
                                     <label>
-                                        <span className="automation-field-label">
-                                            Optional device timestamp prefix
-                                        </span>
-                                        <input
-                                            aria-label="Serial timestamp prefix"
-                                            {...fieldProps('prefix', false)}
-                                            value={prefix}
-                                            onChange={(e) => setPrefix(e.target.value)}
-                                        />
-                                        {fieldError('prefix')}
+                                        Transport
+                                        <select
+                                            aria-label="Automation transport"
+                                            value={transport}
+                                            onChange={(e) =>
+                                                changeTransport(e.target.value as 'ssh' | 'serial')
+                                            }
+                                        >
+                                            <option value="ssh">SSH</option>
+                                            <option value="serial">Serial</option>
+                                        </select>
                                     </label>
-                                </details>
-                                <small className="automation-note">
-                                    Prompt match is not an exit code.
-                                </small>
+                                    <span
+                                        className="automation-session"
+                                        id="automation-connection-state"
+                                    >
+                                        {connected
+                                            ? 'Connected · ' +
+                                              (transport === 'ssh'
+                                                  ? props.target?.endpoint
+                                                  : serialStatus.label)
+                                            : 'Disconnected'}
+                                    </span>
+                                </div>
+                                {transport === 'ssh' && (
+                                    <div className="automation-fields">
+                                        <label>
+                                            SSH execution mode
+                                            <select
+                                                aria-label="SSH execution mode"
+                                                value={sshMode}
+                                                onChange={(event) =>
+                                                    setSshMode(
+                                                        event.target.value as SshExecutionMode,
+                                                    )
+                                                }
+                                            >
+                                                <option value="independent-script">
+                                                    Independent script
+                                                </option>
+                                                <option value="console">Persistent console</option>
+                                            </select>
+                                        </label>
+                                        {sshMode === 'console' && (
+                                            <label>
+                                                Shell prompt alternatives (one per line)
+                                                <textarea
+                                                    aria-label="SSH shell prompt alternatives"
+                                                    {...fieldProps('console-prompts', true)}
+                                                    rows={2}
+                                                    value={consolePrompts}
+                                                    spellCheck={false}
+                                                    onChange={(event) =>
+                                                        setConsolePrompts(event.target.value)
+                                                    }
+                                                />
+                                                {fieldError('console-prompts')}
+                                                <small className="automation-note">
+                                                    Used for initial readiness and steps without an
+                                                    override. Enter every expected prompt, including
+                                                    changes after cd. Prompt observation does not
+                                                    establish an exit code.
+                                                </small>
+                                            </label>
+                                        )}
+                                        {sshMode === 'console' &&
+                                            !props.transport?.automationConsole && (
+                                                <p role="status" className="automation-warning">
+                                                    Update the desktop app or gateway to enable
+                                                    persistent console capture.
+                                                </p>
+                                            )}
+                                    </div>
+                                )}
+                                <div className="automation-fields automation-serial-fields">
+                                    {' '}
+                                    {transport === 'serial' && (
+                                        <>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Append line ending{' '}
+                                                    {steps.some((s) => s.enterOnly) && (
+                                                        <RequiredMark />
+                                                    )}
+                                                </span>
+                                                <select
+                                                    aria-label="Serial automation line ending"
+                                                    {...fieldProps(
+                                                        'ending',
+                                                        steps.some((s) => s.enterOnly),
+                                                    )}
+                                                    value={ending}
+                                                    onChange={(e) =>
+                                                        setEnding(e.target.value as typeof ending)
+                                                    }
+                                                >
+                                                    {['none', 'CR', 'LF', 'CRLF'].map((x) => (
+                                                        <option key={x}>{x}</option>
+                                                    ))}
+                                                </select>
+                                                {fieldError('ending')}
+                                            </label>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Completion prompt <RequiredMark />
+                                                </span>
+                                                <input
+                                                    aria-label="Serial completion prompt"
+                                                    {...fieldProps('prompt', true)}
+                                                    value={prompt}
+                                                    onChange={(e) => setPrompt(e.target.value)}
+                                                />
+                                                {fieldError('prompt')}
+                                            </label>
+                                            <details className="automation-more">
+                                                <summary>
+                                                    Advanced device timestamp extraction
+                                                </summary>{' '}
+                                                <label>
+                                                    <span className="automation-field-label">
+                                                        Optional device timestamp prefix
+                                                    </span>
+                                                    <input
+                                                        aria-label="Serial timestamp prefix"
+                                                        {...fieldProps('prefix', false)}
+                                                        value={prefix}
+                                                        onChange={(e) => setPrefix(e.target.value)}
+                                                    />
+                                                    {fieldError('prefix')}
+                                                </label>
+                                            </details>
+                                            <small className="automation-note">
+                                                Prompt match is not an exit code.
+                                            </small>
+                                        </>
+                                    )}
+                                </div>
                             </>
                         )}
-                    </div>
+                    </SetupPanel>
                 </div>
                 <div
                     className="automation-stage"
@@ -1542,249 +1581,280 @@ export default function AutomationPage(props: Props) {
                     role="group"
                     aria-label="Timing"
                 >
-                    {' '}
-                    <div className="automation-settings">
-                        <div className="automation-fields">
-                            <label>
-                                <span className="automation-field-label">
-                                    Timeout (s) <RequiredMark />
-                                </span>
-                                <input
-                                    aria-label="Command timeout"
-                                    {...fieldProps('timeout', true)}
-                                    value={timeout}
-                                    onChange={(e) => setTimeoutValue(e.target.value)}
-                                />
-                                {fieldError('timeout')}
-                            </label>
-                            <label>
-                                Run mode
-                                <select
-                                    aria-label="Run mode"
-                                    value={scheduled ? 'scheduled' : 'immediate'}
-                                    disabled={running}
-                                    onChange={(e) =>
-                                        changeScheduled(e.target.value === 'scheduled')
-                                    }
-                                >
-                                    <option value="immediate">Start immediately</option>
-                                    <option value="scheduled">Start at chosen date and time</option>
-                                </select>
-                            </label>
-                            <label>
-                                <input
-                                    type="checkbox"
-                                    checked={repeat}
-                                    disabled={running}
-                                    onChange={(e) => setRepeat(e.target.checked)}
-                                />
-                                Repeat completed flow
-                            </label>
-                            <label>
-                                <span className="automation-field-label">
-                                    Repeat delay (s) {repeat && <RequiredMark />}
-                                </span>
-                                <input
-                                    aria-label="Repetition delay"
-                                    {...fieldProps('repeat', repeat)}
-                                    disabled={!repeat || running}
-                                    value={repeatSeconds}
-                                    onChange={(e) => setRepeatSeconds(e.target.value)}
-                                />
-                                {fieldError('repeat')}
-                            </label>
-                            <fieldset
-                                className="automation-schedule-fields"
-                                disabled={!scheduled || running}
-                            >
-                                <legend>Chosen start</legend>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Start date {scheduled && <RequiredMark />}
-                                    </span>
-                                    <input
-                                        type="date"
-                                        aria-label="Scheduled start date"
-                                        {...fieldProps('date', scheduled)}
-                                        value={date.split('T')[0]}
-                                        onChange={(e) => {
-                                            setDate(
-                                                e.target.value + 'T' + (date.split('T')[1] || ''),
-                                            );
-                                            setOffset('');
-                                        }}
-                                    />
-                                    {fieldError('date')}
-                                </label>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Start time {scheduled && <RequiredMark />}
-                                    </span>
-                                    <input
-                                        type="time"
-                                        step="1"
-                                        aria-label="Scheduled start time"
-                                        {...fieldProps('time', scheduled)}
-                                        value={date.split('T')[1] || ''}
-                                        onChange={(e) => {
-                                            setDate(
-                                                (date.split('T')[0] || '') + 'T' + e.target.value,
-                                            );
-                                            setOffset('');
-                                        }}
-                                    />
-                                    {fieldError('time')}
-                                </label>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Timezone {scheduled && <RequiredMark />}
-                                    </span>
-                                    <select
-                                        aria-label="Start timezone"
-                                        {...fieldProps('zone', scheduled)}
-                                        value={zone}
-                                        onChange={(e) => {
-                                            setZone(e.target.value);
-                                            setOffset('');
-                                        }}
-                                    >
-                                        {zoneOptions}
-                                    </select>
-                                    {fieldError('zone')}
-                                </label>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Start clock {scheduled && <RequiredMark />}
-                                    </span>
-                                    <select
-                                        aria-label="Start clock"
-                                        {...fieldProps('clock', scheduled)}
-                                        value={clockKind}
-                                        onChange={(e) =>
-                                            changeClockKind(e.target.value as 'local' | 'device')
-                                        }
-                                    >
-                                        <option value="local">Local host clock</option>
-                                        <option value="device">Verified device clock</option>
-                                    </select>
-                                    {fieldError('clock')}
-                                </label>
-                                <p className="automation-offset">
-                                    {scheduleOptions.matches.length === 1
-                                        ? 'Automatic UTC offset: ' +
-                                          scheduleOptions.matches[0].offset
-                                        : scheduleOptions.matches.length > 1
-                                          ? 'This local time occurs twice. Choose an occurrence.'
-                                          : date
-                                            ? scheduleOptions.error
-                                            : 'Choose a future calendar date and time.'}
-                                </p>
-                                <label>
-                                    <span className="automation-field-label">
-                                        Repeated time occurrence{' '}
-                                        {scheduled && scheduleOptions.matches.length > 1 && (
-                                            <RequiredMark />
+                    <SetupPanel defer={running && guideStep !== 2}>
+                        {() => (
+                            <>
+                                {' '}
+                                <div className="automation-settings">
+                                    <div className="automation-fields">
+                                        <label>
+                                            <span className="automation-field-label">
+                                                Timeout (s) <RequiredMark />
+                                            </span>
+                                            <input
+                                                aria-label="Command timeout"
+                                                {...fieldProps('timeout', true)}
+                                                value={timeout}
+                                                onChange={(e) => setTimeoutValue(e.target.value)}
+                                            />
+                                            {fieldError('timeout')}
+                                        </label>
+                                        <label>
+                                            Run mode
+                                            <select
+                                                aria-label="Run mode"
+                                                value={scheduled ? 'scheduled' : 'immediate'}
+                                                disabled={running}
+                                                onChange={(e) =>
+                                                    changeScheduled(e.target.value === 'scheduled')
+                                                }
+                                            >
+                                                <option value="immediate">Start immediately</option>
+                                                <option value="scheduled">
+                                                    Start at chosen date and time
+                                                </option>
+                                            </select>
+                                        </label>
+                                        <label>
+                                            <input
+                                                type="checkbox"
+                                                checked={repeat}
+                                                disabled={running}
+                                                onChange={(e) => setRepeat(e.target.checked)}
+                                            />
+                                            Repeat completed flow
+                                        </label>
+                                        <label>
+                                            <span className="automation-field-label">
+                                                Repeat delay (s) {repeat && <RequiredMark />}
+                                            </span>
+                                            <input
+                                                aria-label="Repetition delay"
+                                                {...fieldProps('repeat', repeat)}
+                                                disabled={!repeat || running}
+                                                value={repeatSeconds}
+                                                onChange={(e) => setRepeatSeconds(e.target.value)}
+                                            />
+                                            {fieldError('repeat')}
+                                        </label>
+                                        <fieldset
+                                            className="automation-schedule-fields"
+                                            disabled={!scheduled || running}
+                                        >
+                                            <legend>Chosen start</legend>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Start date {scheduled && <RequiredMark />}
+                                                </span>
+                                                <input
+                                                    type="date"
+                                                    aria-label="Scheduled start date"
+                                                    {...fieldProps('date', scheduled)}
+                                                    value={date.split('T')[0]}
+                                                    onChange={(e) => {
+                                                        setDate(
+                                                            e.target.value +
+                                                                'T' +
+                                                                (date.split('T')[1] || ''),
+                                                        );
+                                                        setOffset('');
+                                                    }}
+                                                />
+                                                {fieldError('date')}
+                                            </label>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Start time {scheduled && <RequiredMark />}
+                                                </span>
+                                                <input
+                                                    type="time"
+                                                    step="1"
+                                                    aria-label="Scheduled start time"
+                                                    {...fieldProps('time', scheduled)}
+                                                    value={date.split('T')[1] || ''}
+                                                    onChange={(e) => {
+                                                        setDate(
+                                                            (date.split('T')[0] || '') +
+                                                                'T' +
+                                                                e.target.value,
+                                                        );
+                                                        setOffset('');
+                                                    }}
+                                                />
+                                                {fieldError('time')}
+                                            </label>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Timezone {scheduled && <RequiredMark />}
+                                                </span>
+                                                <select
+                                                    aria-label="Start timezone"
+                                                    {...fieldProps('zone', scheduled)}
+                                                    value={zone}
+                                                    onChange={(e) => {
+                                                        setZone(e.target.value);
+                                                        setOffset('');
+                                                    }}
+                                                >
+                                                    {zoneOptions}
+                                                </select>
+                                                {fieldError('zone')}
+                                            </label>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Start clock {scheduled && <RequiredMark />}
+                                                </span>
+                                                <select
+                                                    aria-label="Start clock"
+                                                    {...fieldProps('clock', scheduled)}
+                                                    value={clockKind}
+                                                    onChange={(e) =>
+                                                        changeClockKind(
+                                                            e.target.value as 'local' | 'device',
+                                                        )
+                                                    }
+                                                >
+                                                    <option value="local">Local host clock</option>
+                                                    <option value="device">
+                                                        Verified device clock
+                                                    </option>
+                                                </select>
+                                                {fieldError('clock')}
+                                            </label>
+                                            <p className="automation-offset">
+                                                {scheduleOptions.matches.length === 1
+                                                    ? 'Automatic UTC offset: ' +
+                                                      scheduleOptions.matches[0].offset
+                                                    : scheduleOptions.matches.length > 1
+                                                      ? 'This local time occurs twice. Choose an occurrence.'
+                                                      : date
+                                                        ? scheduleOptions.error
+                                                        : 'Choose a future calendar date and time.'}
+                                            </p>
+                                            <label>
+                                                <span className="automation-field-label">
+                                                    Repeated time occurrence{' '}
+                                                    {scheduled &&
+                                                        scheduleOptions.matches.length > 1 && (
+                                                            <RequiredMark />
+                                                        )}
+                                                </span>
+                                                <select
+                                                    aria-label="Repeated time occurrence"
+                                                    {...fieldProps(
+                                                        'offset',
+                                                        scheduled &&
+                                                            scheduleOptions.matches.length > 1,
+                                                    )}
+                                                    disabled={scheduleOptions.matches.length < 2}
+                                                    value={offset}
+                                                    onChange={(e) => setOffset(e.target.value)}
+                                                >
+                                                    <option value="">
+                                                        Choose if this time repeats
+                                                    </option>
+                                                    {scheduleOptions.matches.map((m, i) => (
+                                                        <option key={m.offset} value={m.offset}>
+                                                            {i === 0 ? 'Earlier' : 'Later'} · UTC
+                                                            {m.offset}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                                {fieldError('offset')}
+                                            </label>
+                                            <button
+                                                className="button"
+                                                disabled={
+                                                    clockKind !== 'device' ||
+                                                    transport !== 'ssh' ||
+                                                    !connected ||
+                                                    running ||
+                                                    sampling
+                                                }
+                                                onClick={sampleClicked}
+                                            >
+                                                {sampling ? 'Sampling…' : 'Sample device clock'}
+                                            </button>
+                                            <p className="automation-note">
+                                                {calibration
+                                                    ? calibration.source +
+                                                      ' · ' +
+                                                      calibration.zone +
+                                                      ' · uncertainty ±' +
+                                                      Math.ceil(calibration.uncertaintyMs) +
+                                                      ' ms'
+                                                    : 'Device scheduling requires a verified SSH clock sample. Serial uses local time.'}{' '}
+                                                Samples refresh while armed.
+                                            </p>
+                                        </fieldset>
+                                        <p className="automation-current-time">
+                                            Current{' '}
+                                            {clockKind === 'device'
+                                                ? 'verified device'
+                                                : 'local host'}{' '}
+                                            time in {zone}:{' '}
+                                            <time aria-label="Current time reference">
+                                                {reference}
+                                            </time>
+                                            .
+                                        </p>
+                                        {transport === 'ssh' && sshMode !== 'console' && (
+                                            <label>
+                                                <input
+                                                    type="checkbox"
+                                                    checked={captureClock}
+                                                    onChange={(e) =>
+                                                        setCaptureClock(e.target.checked)
+                                                    }
+                                                />
+                                                Capture device time
+                                            </label>
                                         )}
-                                    </span>
-                                    <select
-                                        aria-label="Repeated time occurrence"
-                                        {...fieldProps(
-                                            'offset',
-                                            scheduled && scheduleOptions.matches.length > 1,
+                                        {transport === 'ssh' && sshMode === 'console' && (
+                                            <p className="automation-note">
+                                                Device time capture is unavailable in console mode.
+                                                Console records use local receive time.
+                                            </p>
                                         )}
-                                        disabled={scheduleOptions.matches.length < 2}
-                                        value={offset}
-                                        onChange={(e) => setOffset(e.target.value)}
-                                    >
-                                        <option value="">Choose if this time repeats</option>
-                                        {scheduleOptions.matches.map((m, i) => (
-                                            <option key={m.offset} value={m.offset}>
-                                                {i === 0 ? 'Earlier' : 'Later'} · UTC{m.offset}
-                                            </option>
-                                        ))}
-                                    </select>
-                                    {fieldError('offset')}
-                                </label>
-                                <button
-                                    className="button"
-                                    disabled={
-                                        clockKind !== 'device' ||
-                                        transport !== 'ssh' ||
-                                        !connected ||
-                                        running ||
-                                        sampling
-                                    }
-                                    onClick={sampleClicked}
+                                    </div>
+                                </div>
+                                <SetupStageFields
+                                    as="div"
+                                    className="automation-delay-list"
+                                    heading="Step delays"
+                                    hidden={guideStep !== 2}
+                                    steps={steps}
                                 >
-                                    {sampling ? 'Sampling…' : 'Sample device clock'}
-                                </button>
-                                <p className="automation-note">
-                                    {calibration
-                                        ? calibration.source +
-                                          ' · ' +
-                                          calibration.zone +
-                                          ' · uncertainty ±' +
-                                          Math.ceil(calibration.uncertaintyMs) +
-                                          ' ms'
-                                        : 'Device scheduling requires a verified SSH clock sample. Serial uses local time.'}{' '}
-                                    Samples refresh while armed.
-                                </p>
-                            </fieldset>
-                            <p className="automation-current-time">
-                                Current {clockKind === 'device' ? 'verified device' : 'local host'}{' '}
-                                time in {zone}:{' '}
-                                <time aria-label="Current time reference">{reference}</time>.
-                            </p>
-                            {transport === 'ssh' && sshMode !== 'console' && (
-                                <label>
-                                    <input
-                                        type="checkbox"
-                                        checked={captureClock}
-                                        onChange={(e) => setCaptureClock(e.target.checked)}
-                                    />
-                                    Capture device time
-                                </label>
-                            )}
-                            {transport === 'ssh' && sshMode === 'console' && (
-                                <p className="automation-note">
-                                    Device time capture is unavailable in console mode. Console
-                                    records use local receive time.
-                                </p>
-                            )}
-                        </div>
-                    </div>
-                    <SetupStageFields
-                        as="div"
-                        className="automation-delay-list"
-                        heading="Step delays"
-                        hidden={guideStep !== 2}
-                        steps={steps}
-                    >
-                        {(s, i) => (
-                            <label key={s.id} className="automation-delay">
-                                <span className="automation-field-label">
-                                    {s.name || 'Command ' + (i + 1)} · delay (s) <RequiredMark />
-                                </span>
-                                <input
-                                    aria-label={'Command ' + (i + 1) + ' delay'}
-                                    {...fieldProps(s.id + '.delay', true)}
-                                    type="text"
-                                    inputMode="decimal"
-                                    value={delayDraft[s.id] ?? String(s.delaySeconds)}
-                                    onChange={(e) => {
-                                        const text = e.target.value;
-                                        setDelayDraft((v) => ({ ...v, [s.id]: text }));
-                                        edit(s.id, {
-                                            delaySeconds: /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)
-                                                ? Number(text)
-                                                : NaN,
-                                        });
-                                    }}
-                                />
-                                {fieldError(s.id + '.delay')}
-                            </label>
+                                    {(s, i) => (
+                                        <label key={s.id} className="automation-delay">
+                                            <span className="automation-field-label">
+                                                {s.name || 'Command ' + (i + 1)} · delay (s){' '}
+                                                <RequiredMark />
+                                            </span>
+                                            <input
+                                                aria-label={'Command ' + (i + 1) + ' delay'}
+                                                {...fieldProps(s.id + '.delay', true)}
+                                                type="text"
+                                                inputMode="decimal"
+                                                value={delayDraft[s.id] ?? String(s.delaySeconds)}
+                                                onChange={(e) => {
+                                                    const text = e.target.value;
+                                                    setDelayDraft((v) => ({ ...v, [s.id]: text }));
+                                                    edit(s.id, {
+                                                        delaySeconds:
+                                                            /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(text)
+                                                                ? Number(text)
+                                                                : NaN,
+                                                    });
+                                                }}
+                                            />
+                                            {fieldError(s.id + '.delay')}
+                                        </label>
+                                    )}
+                                </SetupStageFields>
+                            </>
                         )}
-                    </SetupStageFields>
+                    </SetupPanel>
                 </div>
                 <div
                     className="automation-stage"
