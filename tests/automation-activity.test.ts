@@ -38,6 +38,21 @@ test('background lease fences ownership, suspend and update without making minim
     assert.equal(notices.at(-1), 'Update started');
     activity.clear();
 });
+test('suspend before lease acquisition still invalidates pending renderer arming', () => {
+    const events: string[] = [];
+    const activity = new AutomationActivity(
+        (enabled) => events.push('throttle ' + String(enabled)),
+        (message) => events.push(message),
+        () => false,
+    );
+    activity.suspend();
+    assert.throws(() => activity.acquire(), /sleep/);
+    activity.resume();
+    assert.deepEqual(events, ['throttle true', 'System slept. Arm explicitly to resume.']);
+    const lease = activity.acquire();
+    activity.release(lease);
+    assert.deepEqual(events.slice(-2), ['throttle false', 'throttle true']);
+});
 test('timezone options resolve date-specific offsets and expose sorted repeated occurrences', () => {
     assert.equal(resolveWallTime('2028-07-01T12:00:00', 'America/New_York').offset, '-04:00');
     assert.equal(resolveWallTime('2028-01-01T12:00:00', 'America/New_York').offset, '-05:00');
