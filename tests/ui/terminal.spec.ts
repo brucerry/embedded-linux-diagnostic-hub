@@ -840,6 +840,16 @@ test('actual Bash PTY handles continuations, subshells, loops and Ctrl+L cursor 
         await page.keyboard.type('echo EDIT_ME');
         await page.keyboard.press('ArrowLeft');
         await page.keyboard.press('Control+l');
+        // The old row can already contain the command while the redraw is still in flight.
+        // Observe the cleared screen and the edit cursor before interrupting Bash.
+        const screenLines = () =>
+            rows
+                .locator(':scope > div')
+                .evaluateAll((elements) =>
+                    elements.map((row) => row.textContent!.trim()).filter(Boolean),
+                );
+        await expect.poll(screenLines).toEqual(['/tmp $ echo EDIT_ME']);
+        await expect(panel.locator('.xterm-cursor')).toHaveText('E');
         await expect(panel.locator('.xterm-cursor').locator('..')).toContainText(
             '/tmp $ echo EDIT_ME',
         );
@@ -851,15 +861,7 @@ test('actual Bash PTY handles continuations, subshells, loops and Ctrl+L cursor 
         await enter("printf 'ROW_%s\\n' {1..80}");
         await expect(rows).toContainText('ROW_80');
         await page.keyboard.press('Control+l');
-        await expect
-            .poll(() =>
-                rows
-                    .locator(':scope > div')
-                    .evaluateAll((elements) =>
-                        elements.map((row) => row.textContent!.trim()).filter(Boolean),
-                    ),
-            )
-            .toEqual(['/tmp $']);
+        await expect.poll(screenLines).toEqual(['/tmp $']);
         await expect(panel.locator('.xterm-cursor').locator('..')).toContainText('/tmp $');
         await panel.getByRole('button', { name: 'Clear terminal' }).click();
         await expect(input).toBeFocused();
