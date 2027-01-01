@@ -9,6 +9,7 @@ import {
     commitNotes,
     releasePageNotes,
     meaningfulReleaseLinks,
+    validateFinalReleaseNotes,
 } from '../scripts/lib/release-notes.mjs';
 
 test('meaningful release links preserve every destination, factual section and executable URL', () => {
@@ -127,6 +128,41 @@ test('release notes include all commits after the published baseline, including 
         assert.doesNotMatch(structured, /Draft placeholder/);
         for (const hash of [first, branch, merge, last])
             assert.ok(structured.includes(`/commit/${hash}`));
+        // Force the same oversized history path without creating thousands of fixture commits.
+        execFileSync('git', ['commit', '--allow-empty', '-F', '-'], {
+            cwd: root,
+            input: 'ci: ' + 'x'.repeat(125000),
+        });
+        const tip = git('rev-parse', 'HEAD');
+        git('tag', 'v0.6.0');
+        const large = {
+            repository: 'owner/repository',
+            currentTag: 'v0.6.0',
+            previousTag: 'v0.1.0',
+            cwd: root,
+            highlights:
+                'Description:\nNew build.\n\nChanges:\n- Keep terminal.\n\nCommits:\n- Placeholder.\n\nLinks:\nGuide - https://example.invalid/guide',
+            packageNotes: 'Unsigned build. Windows may show an unknown-publisher warning.',
+        };
+        const compact = releasePageNotes(large);
+        assert.ok(compact.length <= 125000, 'GitHub rejected a body over 125,000 characters');
+        assert.equal(validateFinalReleaseNotes(compact, large.currentTag), compact);
+        assert.ok(compact.includes(large.packageNotes));
+        assert.ok(compact.includes('- Keep terminal.'));
+        assert.ok(compact.includes('[Guide](https://example.invalid/guide)'));
+        assert.ok(compact.includes('/compare/v0.1.0...v0.6.0'));
+        assert.deepEqual(
+            compact.split('🔖 Commits:\n')[1].split('\n\n🔗 Links:')[0].split('\n').sort(),
+            [first, branch, merge, last, tip].map((id) => '- ' + id).sort(),
+        );
+        assert.throws(
+            () =>
+                releasePageNotes({
+                    ...large,
+                    highlights: large.highlights.replace('New build.', 'x'.repeat(125000)),
+                }),
+            /125,000/,
+        );
         const fallback = releasePageNotes({
             repository: 'owner/repository',
             currentTag: 'v0.1.0',

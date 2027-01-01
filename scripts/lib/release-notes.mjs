@@ -186,7 +186,7 @@ export function releasePageNotes({
     packageNotes = '',
     cwd = process.cwd(),
 }) {
-    releaseRange({ repository, currentTag, previousTag, cwd });
+    const range = releaseRange({ repository, currentTag, previousTag, cwd });
     const body = highlights.trim() || packageNotes.trim();
     if (!body) throw Error('Release notes cannot be empty.');
     const commits = commitNotes({ repository, currentTag, previousTag, cwd })
@@ -248,5 +248,23 @@ export function releasePageNotes({
         ]),
     ];
     const headings = releaseSectionHeadings(currentTag);
-    return `${headings[0]}\n${description}\n\n${headings[1]}\n${changes}\n\n${headings[2]}\n${commits.join('\n') || '- No new commits.'}\n\n${headings[3]}\n${[...new Set(links.map(meaningfulReleaseLink))].join('\n')}\n`;
+    const destinations = [...new Set(links.map(meaningfulReleaseLink))].join('\n');
+    const render = (entries) =>
+        `${headings[0]}\n${description}\n\n${headings[1]}\n${changes}\n\n${headings[2]}\n${entries.join('\n') || '- No new commits.'}\n\n${headings[3]}\n${destinations}\n`;
+    const detailed = render(commits);
+    const limit = 125_000;
+    if (detailed.length <= limit) return detailed;
+
+    // GitHub limits the whole body. Keep a bullet for every full object ID, including
+    // merged branches. Read IDs from Git directly so commit text cannot supply them.
+    const ids = git(['rev-list', '--reverse', range], cwd).trim().split('\n').filter(Boolean);
+    if (
+        ids.length !== commits.length ||
+        ids.some((id) => !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id))
+    )
+        throw Error('Inconsistent release commit range.');
+    const compact = render(ids.map((id) => '- ' + id));
+    if (compact.length > limit)
+        throw Error('Complete release notes exceed the GitHub limit of 125,000 characters.');
+    return compact;
 }
