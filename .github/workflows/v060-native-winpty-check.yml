@@ -1,0 +1,73 @@
+name: Run the Windows-only terminal, renderer and download tests on the frozen source
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-winpty-a842284
+permissions:
+    contents: read
+env:
+    CANDIDATE: a8422844ddf4aa2108d29d8fcfe0c4fe1ce80bc6
+jobs:
+    windows:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 12
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - name:
+                  Test the installed Windows Bash terminal, PowerShell 5.1 helper and renderer
+                  startup
+              shell: pwsh
+              run: |-
+                  $ErrorActionPreference = 'Stop'
+                  $expected = '238e391bad775aed1a3901e511bfaae74caccf30'
+                  if ((git rev-parse HEAD) -cne $env:CANDIDATE -or (git rev-parse 'HEAD^{tree}') -cne $expected) { throw 'Wrong source' }
+                  $env:HUB_TEST_PWSH_PATH = (Get-Command -Name pwsh.exe -CommandType Application | Select-Object -First 1).Source
+                  if (-not (Test-Path -LiteralPath $env:HUB_TEST_PWSH_PATH -PathType Leaf)) { throw 'Installed pwsh.exe expected' }
+                  $results = @(node --import tsx --test --test-reporter=tap --test-concurrency=1 tests/console-real-pty.test.ts tests/windows-cdp.test.ts tests/windows-downloader.test.ts)
+                  $status = $LASTEXITCODE
+                  $results | Where-Object { $_ -match '^(not ok |ok |# (tests|pass|fail|skipped|cancelled|todo|duration_ms) )' } | Write-Output
+                  if ($status -ne 0) {
+                      $results | Where-Object {$_ -match '^\s*(error|failureType|name|expected|actual|operator|code):'} | Select-Object -First 12 | Write-Output
+                      throw 'Platform-specific test failed'
+                  }
+                  $passing = @($results | Where-Object { $_ -cmatch '^ok [0-9]+ - ' -and $_ -notmatch '# (SKIP|TODO)' })
+                  if ($passing.Count -ne 10 -or $results -cnotcontains '# pass 10' -or $results -cnotcontains '# skipped 0') { throw 'Ten Windows-only results without skips required' }
+                      $diagnostic = $results | Where-Object {$_ -like '# {"scope":"Actual installed Windows/MSYS*'} | Select-Object -First 1
+                      if ($diagnostic) {
+                          $row = $diagnostic.Substring(2).Replace('\\','\').Replace('\#','#') | ConvertFrom-Json
+                          Write-Output ("Observed actual shell opens={0}, closes={1}, inputs={2}, outputBytes={3}" -f $row.opens,$row.closes,$row.inputs.Count,$row.outputBytes)
+                          if ($row.stderr -match 'HUB_OS_PTY_CLOSE (\{[^\n]+\})') {
+                              $proof = $Matches[1] | ConvertFrom-Json
+                              if (-not $proof.outputDrained -or -not $proof.agentExited -or $proof.exitCode -ne 0 -or $proof.outputBytes -ne $row.outputBytes -or $row.opens -ne 1 -or $row.closes -ne 1) { throw 'Missing native close proof' }
+                              Write-Output ("Measured actual WinPTY closure " + ($proof | ConvertTo-Json -Compress))
+                          }
+                      }
+                  if (-not $proof.outputDrained -or $proof.inputBytes -le 0 -or $proof.outputBytes -le 0) { throw 'Incomplete host terminal proof' }
+                  $binding = (Get-FileHash 'tests/fixtures/winpty-bridge.cs' -Algorithm SHA256).Hash.ToLowerInvariant()
+                  if ($binding -cne 'fef44e5f7870aeec5d1b28d009af31a64c8ad40fb8d64150cbb098aa91983a5d') { throw 'Different Windows test adapter' }
+                  git diff --exit-code HEAD
+                  if ($LASTEXITCODE -ne 0 -or (git status --porcelain)) { throw 'Source changed' }
+                  Write-Output "Verified exact Windows candidate $env:CANDIDATE and tree $expected"
