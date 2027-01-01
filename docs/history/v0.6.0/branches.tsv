@@ -1,4 +1,30 @@
 branch	commit	base	integration
+ci/activity-release-retry-candidate-217	80638683cc986b8ad83a33fb7f311701f2afd76c	-	joined
+ci/automation-arming-63a9dce-20261103	01b6740757cd9e2627b1a207d1aaedef7dabd310	-	via descendant
+ci/automation-reorder-candidate-20261103	d3a38d8d6fb82c49bfa34038012f8e86a9bda5b5	-	via descendant
+ci/automation-retirement-candidate-20261103	8d39d4257b4e24cd3cbbbca9ef9bac07dcf7c436	-	via descendant
+ci/automation-sequence-candidate-20261103	64b862aa4c245a969c7e5957dc4b5f573085db0b	-	via descendant
+ci/cleanup-retry-candidate-213	9065e05cdc42fceba9f40aeb9089e41046a3513d	-	joined
+ci/clipboard-63a9dce-20261102	5953b5b63c6b36f0b45b6af59f6178e32051a753	-	via descendant
+ci/flow-authored-labels-candidate-242-20261104	470caa88beeb7e640aa325e912f295991c3d2408	-	joined
+ci/flow-files-candidate-20261103	a0f79bc0db78c05f75a4e7664e6434ea1eb3a5b7	-	via descendant
+ci/gateway-build-diagnostic-96a56cd-20261105	f841eef7b174d07c74d39a346da3138ac83fe130	-	via descendant
+ci/gateway-child-failure294-96a56cd-20261105	89e42a2d24d93f588b5fbe11ba7dc5d87735021c	-	via descendant
+ci/gateway-containment298-96a56cd-20261105	5a5a8d10b57d7dc551367635d0fbce26957045e7	-	via descendant
+ci/gateway-fingerprint296-96a56cd-20261105	db303e7df961a678dfc5dd04d36f903c7a88b1a5	-	via descendant
+ci/gateway-generated295-96a56cd-20261105	8bb9770db22a4c86a235b2be234fc896d927146c	-	via descendant
+ci/gateway-ownership-census293-96a56cd-20261105	c0d5ca8f9046a818641863e22a8753f47f220814	-	via descendant
+ci/gateway-ownership-diagnostic-96a56cd-20261105	f66bfdbdd03d46b4cc099e411d72779a46c6fbbf	-	via descendant
+ci/gateway-preimport304-96a56cd-20261105	030df564ec8ff0b0803c84ad3ff998865498bb3f	-	via descendant
+ci/gateway-preimport305-96a56cd-20261105	0d67cf2bd7129e169d820300d7b8209099c5debe	-	via descendant
+ci/gateway-preimport306-96a56cd-20261105	bf485265fe864323ed1354dd2b1b05ee853e644e	-	via descendant
+ci/gateway-preimport307-96a56cd-20261105	97eb6e5d53eaadb67d3ba5f3926ab5bc694bf166	-	joined
+ci/gateway-runtime-diagnostic-96a56cd-20261105	760dba0c7ab9f44b8eb7e00a4b53923272ea488a	-	via descendant
+ci/gateway-wasm299-96a56cd-20261105	fea18591dabe61bdc0914422b99482f1d29f1a46	-	via descendant
+ci/header-clock-candidate-20261103	5bedcc2162a3e9051df3a3767635c4646269a1da	-	via descendant
+ci/integration216-automation-fields	71cf79c6e82ff53c13ce79c0879ffc27405f33ad	-	joined
+ci/integration216-loopback-console	71cf79c6e82ff53c13ce79c0879ffc27405f33ad	-	joined
+ci/lan-json-syntax-candidate-241-20261104	06223dade7b8c6079844aaf004865ee67aca31f8	-	joined
 ci/linux-appimage-runtime-buildonly-20261201	1d5b8962f3efa7802d21c2a087400dc75ec30eeb	8078fb5f83b4d87c70e9806b1f90881a5c26da05	via descendant
 ci/linux-installer-finalize-update-20261201	d4e8d916ac69aecfcf1027d968791d5124b441d0	8078fb5f83b4d87c70e9806b1f90881a5c26da05	via descendant
 ci/linux-installer-firstboot-20261201	0bbbec0887c529c4ce2eb84417bd0045a2e6b79d	8078fb5f83b4d87c70e9806b1f90881a5c26da05	via descendant
@@ -13,7 +39,20 @@ ci/linux-installer-release-close-20261201	e3147ca68a66c13751749e13b0bebde3413843
 ci/linux-installer-same-version-repair-20261201	a300b0f17afd4247338333310eddb9f5b54e15c1	8078fb5f83b4d87c70e9806b1f90881a5c26da05	via descendant
 ci/linux-installer-update-rollback-20261201	f018fa6fccdcd2ee60d760654fa9081abd3b1156	8078fb5f83b4d87c70e9806b1f90881a5c26da05	via descendant
 ci/linux-portable-refusal-20261202	79e28b17b091b0425da9b4d09e97877188cbf00b	8078fb5f83b4d87c70e9806b1f90881a5c26da05	joined
+ci/loopback-diagnostic-candidate-221	eaa4f8c08e9a14a4743573f12dbb07e255941ab1	-	joined
+ci/loopback-passive-candidate-224	a7e572d6bb908d59063d95e29fba991c50ceef12	-	joined
+ci/loopback-probes-candidate-226	3a6cdf807e7de2a7d8524ceceabd72c70cb83566	-	joined
+ci/loopback-sync-candidate-227	4c810ee11a6eeed0e087d2b0e2aaaa129a2e49a3	-	joined
 ci/native-capture-store-timing-20261213	9460804a1a3a1ca8224ee9fcf0d4aaf370450014	84eaa2f27949c3964950bea0f371b512aab75d91	joined
+ci/overview-readings-candidate-239	dd49f9b4d4ab2123c8eb87b6bf4578d85273a352	-	via descendant
+ci/overview-readings-candidate-239-debug1	9faf4a8384be2151046f66fa44563e15701af278	-	joined
+ci/overview-readings-candidate-239-debug2	fabbc88f4561df96f75f2f262f054af006d9b5f4	-	joined
+ci/pdf-decoded-candidate-240-20261104	a441660813f189ce1e7ec35614883516f27b3e35	-	joined
+ci/pdf-decoded-candidate-240-envelope-20261104	c184c85c3045af24a0323871aba9bce6a1bfee66	-	joined
+ci/pdf-decoded-candidate-240-pagination-20261104	2858fbe51aed8d45568e9717638c1b1f9863b323	-	joined
+ci/serial-deselect-candidate-20261103	ede4117e22fdf9af5b8ad75a4ee2f9bbd564f168	-	via descendant
+ci/ssh-retry-candidate-20261103	d511c54596d1c896046ad4d6a0a3e44b7b15353c	-	via descendant
+ci/terminal-recovery-candidate-20261103	0535cd3c7c1b7bb4d6dbc8468e2733431c6a187b	-	via descendant
 ci/v052-fuse-venue-20261202	e3386d8bc13ff03778ad0a6bfe197c2b1af2ecd4	2192dccd5eb17772f632e64d27ead4a6698a51d1	joined
 ci/v052-macos-public-first-open-20261207	17ecb6774e9fa3c9008ffd3b8c499f72396a8093	a03fd30e483441c74c27db17702fb3476d610649	via descendant
 ci/v052-macos-same-session-window-20261207	3986fc7d089460463b4e66b343be3f9d03b2bbb9	a03fd30e483441c74c27db17702fb3476d610649	via descendant
@@ -1820,6 +1859,7 @@ ci/v060-xz-reference-toolchain-libexec-20261227	5328df1614ae7ac384d30ed363b7e0f3
 ci/v060-xz-reference-toolchain-observe-20261227	dcf976e7f6646e7dca37933b37404d932f1144b2	25940ec4a53b9fc16b681b75ffb31ee156298476	via descendant
 ci/v060-xz-reference-toolchain-observe-diag-20261227	01b8518f25fd878c66be6dd94155a085a42766c5	25940ec4a53b9fc16b681b75ffb31ee156298476	via descendant
 ci/v060-xz-reference-toolchain-partial31-20261227	625d4b0ed06a2dee0765fb5a8633eacf7b2e89b2	25940ec4a53b9fc16b681b75ffb31ee156298476	joined
+ci/web-build-diagnostic-96a56cd-20261105	e156caf4985c3b4544cfdb24e4e06d737f996ad6	-	via descendant
 ci/windows-native-interface-compile-20261109	72302a9324091eb41cbcda6da429f3a6e6068d60	72302a9324091eb41cbcda6da429f3a6e6068d60	rollout
 ci/windows-native-interface-diagnostic-20261109	6fcd4bd85ba924c2e6c2a593e6e19888397fb4c5	6fcd4bd85ba924c2e6c2a593e6e19888397fb4c5	rollout
 ci/windows-native-interface-sdk-fix-20261109	8646f71c5e4fc68cd1b62491a77d0e0cd4541c73	8646f71c5e4fc68cd1b62491a77d0e0cd4541c73	rollout
@@ -1827,6 +1867,7 @@ ci/windows-token-ui-pilot-20261016	e73c1992a6b9ddf9061f1f4e148e10ef4d2867ef	2f84
 codex/linux-fixture-deadline-537	7aebf27c5cd09633bf51c759dd495612ca4d9ac0	02f4b2dd0483f7c6bbb1d4f851ef8f1d24700e04	joined
 codex/linux-native-ancestor-input-fc2	e3d7d8436304c0e447734dc44f4f617ad98b8960	02f4b2dd0483f7c6bbb1d4f851ef8f1d24700e04	via descendant
 codex/linux-owned-installation-ca471	4c2d360c8086f69e3acee2074ce7fcb83dd30474	02f4b2dd0483f7c6bbb1d4f851ef8f1d24700e04	via descendant
+codex/linux-private-artifacts-f6e61516	da865f0b7d46a9d6b87283edc0ace57dfffb3d93	-	via descendant
 codex/linux-private-sdk-product-917	5e582681637181dbff7bb5d8d77a8c52947e2594	02f4b2dd0483f7c6bbb1d4f851ef8f1d24700e04	via descendant
 handoff/v060-20261229	ab11e2bdda38cf0b06f00e32c1f2eaae4fb3e855	25940ec4a53b9fc16b681b75ffb31ee156298476	joined
 main	e1acc710717881512454c73159e3de34b08fa29a	e1acc710717881512454c73159e3de34b08fa29a	rollout
