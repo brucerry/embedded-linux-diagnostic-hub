@@ -65,8 +65,8 @@ jobs:
             - run: npm run build
             - run: npm run build:web
             - run: npx playwright install chromium
-            - name: Run the full browser suite with one worker
-              run: npm run test:e2e -- --workers=1
+            - name: Run the full browser suite in fresh single-worker batches
+              run: node scripts/test-windows-browser.mjs
             - run: npx tsx tests/desktop-smoke.ts
             - name: Build portable executable
               run: node scripts/package-windows-portable.mjs
