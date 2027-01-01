@@ -1,0 +1,104 @@
+name: Reproduce the Intel console deadline with unchanged tests
+permissions:
+    contents: read
+jobs:
+    test:
+        if: github.repository == 'brucerry/embedded-linux-diagnostic-hub' && github.run_attempt == 1
+        runs-on: ${{ matrix.runner }}
+        timeout-minutes: 30
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: 5eb3604637d297dddeff46259c717beb72c90fcf
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: ${{ matrix.node }}
+                  package-manager-cache: false
+            - name: Establish physical temporary directory for native tests on Windows
+              shell: pwsh
+              run: |
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+              if: runner.os == 'Windows'
+            - name: Establish physical temporary directory for native tests on Mac
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  base="$(cd "$RUNNER_TEMP" && pwd -P)"
+                  umask 077
+                  temp="$(mktemp -d "$base/.hub-mac-physical-temp.XXXXXXXX")"
+                  test "$(cd "$temp" && pwd -P)" = "$temp"
+                  test ! -L "$temp"
+                  printf 'TMPDIR=%s\nTMP=%s\nTEMP=%s\n' "$temp" "$temp" "$temp" >> "$GITHUB_ENV"
+              if: runner.os == 'macOS'
+            - name: Require the exact source tree and native runner
+              run: |
+                  set -euo pipefail
+                  test "$(git rev-parse HEAD)" = 5eb3604637d297dddeff46259c717beb72c90fcf
+                  test "$(git rev-parse HEAD^{tree})" = b75ce7297a39b8fa7772027d67585b004adafdd0
+                  test "$(node -p 'process.platform+"-"+process.arch')" = "${{ matrix.environment }}"
+                  npm ci --ignore-scripts
+                  node scripts/verify-shipping-ssh2.cjs
+                  if [ "$RUNNER_OS" = Linux ]; then npx --no-install playwright install --with-deps chromium; else npx --no-install playwright install chromium; fi
+                  mkdir -p validation/flow
+            - name: Check the Markdown fixture with the release temporary directory
+              run:
+                  node --import tsx --test --test-name-pattern="rich Markdown keeps command/output
+                  outside tables" tests/capture-storage.test.ts
+            - name: Run unchanged browser and timer checks
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: validation/flow/primary.json
+              run:
+                  npm run test:e2e -- '(automation|capture-|console-|serial-capture-)' --workers=1
+                  --reporter=list,json
+            - name: Retain first failure traces before the repeated test
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: native-console-primary-failure
+                  path: test-results/
+                  if-no-files-found: warn
+                  retention-days: 3
+            - name: Repeat the exact gateway transcript five times with the default deadline
+              if: ${{ !cancelled() }}
+              env:
+                  PLAYWRIGHT_JSON_OUTPUT_NAME: validation/flow/console.json
+              run:
+                  npm run test:e2e -- tests/ui/console-results.spec.ts:169 --workers=1
+                  --repeat-each=5 --reporter=list,json
+            - name: Confirm the source remained unchanged
+              if: ${{ !cancelled() }}
+              run: git diff HEAD --exit-code
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: automation-results-${{ matrix.environment }}
+                  path: validation/flow
+                  if-no-files-found: error
+                  retention-days: 14
+            - name: Retain failure traces for diagnosis
+              if: ${{ failure() }}
+              uses: actions/upload-artifact@v4
+              with:
+                  name: native-console-additional-failure
+                  path: test-results/
+                  if-no-files-found: warn
+                  retention-days: 3
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - runner: macos-15-intel
+                      environment: darwin-x64
+                      node: '24'
+        defaults:
+            run:
+                shell: bash
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-intel-console-5eb3604
