@@ -31,7 +31,7 @@ export interface CaptureCallbackContext {
     nativeResultCleanupBlocked?: boolean;
 }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-export const boundSourceSHA256 = 'edaaf2fdad5fb76d1a6a63d36559fcdcd47e8bdc3417d56245c3d71bc5f32053';
+export const boundSourceSHA256 = 'd0f30edb2a8e2c93d2cd2441526f074c6ddba13fa431ae732f277fab601c2b74';
 export const boundSpans: readonly string[] = [
     "    useEffect(() => {\n        if (!props.visible || !store) return;\n        const controller = new AbortController();\n        setLoading(true);\n        void catalogPage(store, filter, cursor, controller.signal)\n            .then((page) => {\n                if (!controller.signal.aborted) {\n                    setRows(page.records);\n                    setNext(page.next);\n                    // Refreshing rows does not recover an export or partial-clear failure.\n                    setCatalogFailure('');\n                }\n            })\n            .catch((error) => {\n                if (!controller.signal.aborted) setCatalogFailure(message(error));\n            })\n            .finally(() => {\n                if (!controller.signal.aborted) setLoading(false);\n            });\n        return () => controller.abort();\n    }, [props.visible, store, filter, cursor, props.epoch, revision]);\n",
     '    const action = (value: boolean) => {\n        setBusy(value);\n        props.onBusy(value);\n    };\n',

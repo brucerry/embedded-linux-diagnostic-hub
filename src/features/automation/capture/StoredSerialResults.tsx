@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type Ref } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { BrushCleaning } from 'lucide-react';
 import {
     CATALOG_WINDOW,
@@ -26,6 +26,132 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 // A renderer document may mount both SSH and Serial results or remount either one.
 let nativeExportSequence = 0;
 let nativeResultCleanupBlocked = false;
+// Each catalog refresh can return new objects for the very same captures. Compare
+// the entire bounded JSON record, including outcome and preview, before reusing the
+// read-only cells. Selection and loading still update the checkbox independently.
+const EvidenceCells = memo(
+    function EvidenceCells({ row }: { row: CatalogRow }) {
+        const c = row.capture,
+            o = row.outcome;
+        return (
+            <>
+                <td>
+                    <strong>{c.header.name}</strong>
+                    <details>
+                        <summary>Command and prepared request</summary>
+                        <pre>{c.header.command || 'Enter'}</pre>
+                        <p>
+                            Prepared request bytes (base64):{' '}
+                            {c.header.requestBase64 ?? 'not recorded'}
+                        </p>
+                        <p>
+                            {c.header.target?.endpoint} · {c.header.target?.serialSettings}
+                        </p>
+                        <p>Capture ID: {c.id}</p>
+                    </details>
+                </td>
+                <td>
+                    <p>
+                        Raw capture: <strong>{c.state}</strong> · {c.committedBytes} committed bytes
+                        {o?.truncated ? ' · capture incomplete' : ''}
+                    </p>
+                    <p>
+                        Command: {captureCompletion(o)} · exit: {o?.exitCode ?? 'unavailable'}
+                    </p>
+                    {o?.termination && (
+                        <details>
+                            <summary>Signal {o.termination.signal}</summary>
+                            <p>
+                                {o.termination.coreDumped === null
+                                    ? 'Core dump status unavailable'
+                                    : o.termination.coreDumped
+                                      ? 'Core dump reported'
+                                      : 'No core dump reported'}
+                            </p>
+                            <pre>{o.termination.message ?? 'No termination message reported'}</pre>
+                            {o.termination.truncated && <p>Termination evidence truncated</p>}
+                        </details>
+                    )}
+                    {o && (
+                        <p>
+                            Host completed: {o.completedAt} · host capture elapsed:{' '}
+                            {Math.round(o.durationMs)} ms
+                        </p>
+                    )}
+                    {c.failure && (
+                        <p className="automation-warning">
+                            {c.failure.code}: {c.failure.message} · observed bytes:{' '}
+                            {c.observedBytes ?? 'unknown'}
+                        </p>
+                    )}
+                    {o?.deviceTime && (
+                        <p>
+                            Device time observed: {o.deviceTime.value} · {o.deviceTime.source} ·
+                            received at {o.deviceTime.observedAt}
+                        </p>
+                    )}
+                </td>
+                <td>
+                    <p>First: {c.firstReceivedAt ?? 'none retained'}</p>
+                    <p>Last: {c.lastReceivedAt ?? 'none retained'}</p>
+                    <p>Receive source: {c.header.receiveTimeSource}</p>
+                </td>
+                <td>
+                    <pre>
+                        {row.stdout}
+                        {row.stderr ? '\n[stderr]\n' + row.stderr : ''}
+                    </pre>
+                    {row.previewClipped && (
+                        <p>
+                            First 8 KiB of raw bytes shown as plain text. Complete retained output
+                            is available in exports.
+                        </p>
+                    )}
+                    {c.state === 'active' && (
+                        <p>Capture in progress; preview is available after completion.</p>
+                    )}
+                </td>
+            </>
+        );
+    },
+    (before, after) =>
+        before.row === after.row || JSON.stringify(before.row) === JSON.stringify(after.row),
+);
+
+const ResultRows = memo(function ResultRows({
+    rows,
+    selected,
+    blocked,
+    choose,
+}: {
+    rows: readonly CatalogRow[];
+    selected: ReadonlySet<string>;
+    blocked: boolean;
+    choose(id: string, checked: boolean): void;
+}) {
+    return (
+        <tbody>
+            {rows.map((row) => {
+                const c = row.capture;
+                return (
+                    <tr key={c.id} data-capture-id={c.id}>
+                        <td>
+                            <input
+                                type="checkbox"
+                                aria-label={'Select result ' + c.header.name + ' ' + c.id}
+                                checked={selected.has(c.id)}
+                                disabled={blocked || c.state === 'active'}
+                                onChange={(event) => choose(c.id, event.target.checked)}
+                            />
+                        </td>
+                        <EvidenceCells row={row} />
+                    </tr>
+                );
+            })}
+        </tbody>
+    );
+});
+
 export default function StoredSerialResults(props: Props) {
     const transport = props.transport ?? 'serial',
         label = transport === 'ssh' ? 'SSH' : 'Serial';
@@ -109,19 +235,22 @@ export default function StoredSerialResults(props: Props) {
         setBusy(value);
         props.onBusy(value);
     };
-    const choose = (id: string, checked: boolean) =>
-        setSelected((previous) => {
-            if (checked && !previous.has(id) && previous.size >= CATALOG_WINDOW.selected) {
-                setFailure(
-                    'Select at most 1000 captures, or export all filtered/retained captures.',
-                );
-                return previous;
-            }
-            const value = new Set(previous);
-            if (checked) value.add(id);
-            else value.delete(id);
-            return value;
-        });
+    const choose = useCallback(
+        (id: string, checked: boolean) =>
+            setSelected((previous) => {
+                if (checked && !previous.has(id) && previous.size >= CATALOG_WINDOW.selected) {
+                    setFailure(
+                        'Select at most 1000 captures, or export all filtered/retained captures.',
+                    );
+                    return previous;
+                }
+                const value = new Set(previous);
+                if (checked) value.add(id);
+                else value.delete(id);
+                return value;
+            }),
+        [],
+    );
     const exportClicked = async () => {
         if (!store || props.running || busy || job.current || nativeResultCleanupBlocked) return;
         // Display search is debounced; an explicit export snapshots the current input.
@@ -413,115 +542,12 @@ export default function StoredSerialResults(props: Props) {
                             <th>Received output preview</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        {rows.map((row) => {
-                            const c = row.capture,
-                                o = row.outcome;
-                            return (
-                                <tr key={c.id} data-capture-id={c.id}>
-                                    <td>
-                                        <input
-                                            type="checkbox"
-                                            aria-label={
-                                                'Select result ' + c.header.name + ' ' + c.id
-                                            }
-                                            checked={selected.has(c.id)}
-                                            disabled={busy || loading || c.state === 'active'}
-                                            onChange={(event) => choose(c.id, event.target.checked)}
-                                        />
-                                    </td>
-                                    <td>
-                                        <strong>{c.header.name}</strong>
-                                        <details>
-                                            <summary>Command and prepared request</summary>
-                                            <pre>{c.header.command || 'Enter'}</pre>
-                                            <p>
-                                                Prepared request bytes (base64):{' '}
-                                                {c.header.requestBase64 ?? 'not recorded'}
-                                            </p>
-                                            <p>
-                                                {c.header.target?.endpoint} ·{' '}
-                                                {c.header.target?.serialSettings}
-                                            </p>
-                                            <p>Capture ID: {c.id}</p>
-                                        </details>
-                                    </td>
-                                    <td>
-                                        <p>
-                                            Raw capture: <strong>{c.state}</strong> ·{' '}
-                                            {c.committedBytes} committed bytes
-                                            {o?.truncated ? ' · capture incomplete' : ''}
-                                        </p>
-                                        <p>
-                                            Command: {captureCompletion(o)} · exit:{' '}
-                                            {o?.exitCode ?? 'unavailable'}
-                                        </p>
-                                        {o?.termination && (
-                                            <details>
-                                                <summary>Signal {o.termination.signal}</summary>
-                                                <p>
-                                                    {o.termination.coreDumped === null
-                                                        ? 'Core dump status unavailable'
-                                                        : o.termination.coreDumped
-                                                          ? 'Core dump reported'
-                                                          : 'No core dump reported'}
-                                                </p>
-                                                <pre>
-                                                    {o.termination.message ??
-                                                        'No termination message reported'}
-                                                </pre>
-                                                {o.termination.truncated && (
-                                                    <p>Termination evidence truncated</p>
-                                                )}
-                                            </details>
-                                        )}
-                                        {o && (
-                                            <p>
-                                                Host completed: {o.completedAt} · host capture
-                                                elapsed: {Math.round(o.durationMs)} ms
-                                            </p>
-                                        )}
-                                        {c.failure && (
-                                            <p className="automation-warning">
-                                                {c.failure.code}: {c.failure.message} · observed
-                                                bytes: {c.observedBytes ?? 'unknown'}
-                                            </p>
-                                        )}
-                                        {o?.deviceTime && (
-                                            <p>
-                                                Device time observed: {o.deviceTime.value} ·{' '}
-                                                {o.deviceTime.source} · received at{' '}
-                                                {o.deviceTime.observedAt}
-                                            </p>
-                                        )}
-                                    </td>
-                                    <td>
-                                        <p>First: {c.firstReceivedAt ?? 'none retained'}</p>
-                                        <p>Last: {c.lastReceivedAt ?? 'none retained'}</p>
-                                        <p>Receive source: {c.header.receiveTimeSource}</p>
-                                    </td>
-                                    <td>
-                                        <pre>
-                                            {row.stdout}
-                                            {row.stderr ? '\n[stderr]\n' + row.stderr : ''}
-                                        </pre>
-                                        {row.previewClipped && (
-                                            <p>
-                                                First 8 KiB of raw bytes shown as plain text.
-                                                Complete retained output is available in exports.
-                                            </p>
-                                        )}
-                                        {c.state === 'active' && (
-                                            <p>
-                                                Capture in progress; preview is available after
-                                                completion.
-                                            </p>
-                                        )}
-                                    </td>
-                                </tr>
-                            );
-                        })}
-                    </tbody>
+                    <ResultRows
+                        rows={rows}
+                        selected={selected}
+                        blocked={busy || loading}
+                        choose={choose}
+                    />
                 </table>
                 {!rows.length && !loading && <p>No retained matching results.</p>}
             </div>
