@@ -50,9 +50,12 @@ ci/overview-readings-candidate-239-debug2	fabbc88f4561df96f75f2f262f054af006d9b5
 ci/pdf-decoded-candidate-240-20261104	a441660813f189ce1e7ec35614883516f27b3e35	-	joined
 ci/pdf-decoded-candidate-240-envelope-20261104	c184c85c3045af24a0323871aba9bce6a1bfee66	-	joined
 ci/pdf-decoded-candidate-240-pagination-20261104	2858fbe51aed8d45568e9717638c1b1f9863b323	-	joined
+ci/production-fixes255-20261104	88657ddb6802b26e381f6e3cfb85f81a18e1b350	-	joined
 ci/serial-deselect-candidate-20261103	ede4117e22fdf9af5b8ad75a4ee2f9bbd564f168	-	via descendant
 ci/ssh-retry-candidate-20261103	d511c54596d1c896046ad4d6a0a3e44b7b15353c	-	via descendant
 ci/terminal-recovery-candidate-20261103	0535cd3c7c1b7bb4d6dbc8468e2733431c6a187b	-	via descendant
+ci/terminal-resize-owner-candidate-219	ad2317de4c5cf16c5d3efb0685ddb683dcd0f579	-	joined
+ci/unified-cleanup-log-candidate-232	85486cd7aefbfaf55ab505ba42eb363c2d8f4b6b	-	joined
 ci/v052-fuse-venue-20261202	e3386d8bc13ff03778ad0a6bfe197c2b1af2ecd4	2192dccd5eb17772f632e64d27ead4a6698a51d1	joined
 ci/v052-macos-public-first-open-20261207	17ecb6774e9fa3c9008ffd3b8c499f72396a8093	a03fd30e483441c74c27db17702fb3476d610649	via descendant
 ci/v052-macos-same-session-window-20261207	3986fc7d089460463b4e66b343be3f9d03b2bbb9	a03fd30e483441c74c27db17702fb3476d610649	via descendant
@@ -159,6 +162,9 @@ ci/v060-candidate-native-warmup-20261222	bc2498304cac58b8f6dda420c4033d93044a28a
 ci/v060-candidate-native-warmup-preflight-20261222	0385cf5ea024266c8a127ac1ea34354380a3140e	57450758b78810a6f9c22ec04aa17fd8209cc9d4	joined
 ci/v060-canonical-macos-lifecycle	e1e38142f1668ac3f6492a1959c4419411c1421f	c2adedca1609f82992ac427062fd6370bc723354	joined
 ci/v060-capture-worker-spike-20261125	cd3b8c2af94629edb45230f284349b733d510ae9	5e3c66f4a62e3606abdd650972e0f76b71ff5c54	joined
+ci/v060-clean-owned-apply-20261130	87f381a958d6293d713806b1192bdfd0cf9f8f40	-	via descendant
+ci/v060-clean-owned-apply-capacity-20261130	1764de5ac6d3a21f897c6de70cd2ea2d2dcd8b55	-	via descendant
+ci/v060-clean-process-venue-20261130	92b72254f16148962abe5ddfe384c0c51b97a9b6	-	joined
 ci/v060-console-browse-20261203	e6685631e0e547893c8191a142dd0644ef75aee9	d883ccc7af6c95bd2510eda1b1bbe9ab91bee330	joined
 ci/v060-current-mac-linux-20261222	2d8e6eda940ecd22c72f81ca7079ab332f41671c	5eb65ea1465117819fb1bf9a47dd91c36c193035	joined
 ci/v060-current-web-archive-20261222	37e2e850ff8dca1ce8f5ddfa2ecbfb80edce9c05	5eb65ea1465117819fb1bf9a47dd91c36c193035	joined
@@ -240,6 +246,7 @@ ci/v060-hosted-linux-abi-xkb-parent-diagnostic-20261226	22ba292c4e72d62d3326b398
 ci/v060-hosted-linux-image-abi-preflight-20261226	d69b778d1dc12410a6563de076d0b77f5d2b5435	25940ec4a53b9fc16b681b75ffb31ee156298476	via descendant
 ci/v060-hosted-linux-image-abi-preflight-metadata-diagnostic-20261226	2165edda2f7b0288489d0b422424df05f9ffad09	25940ec4a53b9fc16b681b75ffb31ee156298476	via descendant
 ci/v060-hosted-node-calibration-20261206	2f86595d971aac17f97129e1636acac7049bf912	a03fd30e483441c74c27db17702fb3476d610649	joined
+ci/v060-inert-stage-handoff-20261130	7d27fe7480989c89b5800e40190952624c1bf294	-	joined
 ci/v060-integrated-bothweb-01	becdf77f050f2bd1290ed4f9fda895d8bdf3b4cf	d89eff9d8add9b4ef14794014bf416523f342954	joined
 ci/v060-integrated-duration-01	3726c818bfcd78634f02780c49c62a5a6e285cd6	3726c818bfcd78634f02780c49c62a5a6e285cd6	rollout
 ci/v060-integrated-duration-02	d69ec57d39746423be7cf6287b2478bdd79453b4	d69ec57d39746423be7cf6287b2478bdd79453b4	rollout
@@ -326,7 +333,14 @@ ci/v060-intel-browser-bounds-20261222	c8f080645313d2e96e00bd98be9182aebaab49dd	5
 ci/v060-intel-browser-lock-dispatch-20261216	3da9ba308a51dad860fc50db7257fbeb4b6610d4	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
 ci/v060-intel-cadence-20261216	29320c77ada02027e7a29c59db6b0d15baa0fba0	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
 ci/v060-intel-filter-ssh-timing-20261216	90231962c084643c82f06b599dfb19e5e405d79f	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
+ci/v060-intel-fixture-import-20261216	abf4a932ddcae7b500a00ebe6b0b7a3f008b2307	-	via descendant
+ci/v060-intel-fixture-memo-20261216	17fee34d82134d6f69322b5788914f506ee7b92d	-	joined
+ci/v060-intel-flow-baseline-20261216	343a9ebddbd078298a716630a9691ccdff573a82	-	via descendant
 ci/v060-intel-flow-heartbeat-20261229	9485654ff3555df302249675a39a56b7a130b6a5	efbc46971184d73d29e9e827b1d43d7f06cbf104	joined
+ci/v060-intel-flow-keyboard-20261216	9793ff8a82a43c8280ecedb6391c674a5bea8516	-	via descendant
+ci/v060-intel-flow-longtasks-20261216	13377754d1eceb0176abc0810dc545ec0e9e7ad9	-	via descendant
+ci/v060-intel-flow-phases-20261216	652750d1edbf4bbc9a5f32c8fdfbe5f0ac9e2fe9	-	via descendant
+ci/v060-intel-flow-progress-20261216	67581b6b21800c8861ed9c42627403f2318637af	-	via descendant
 ci/v060-intel-flow-render-retake-20261229	5e981d30765ccf2e4f905532fe5f7c433033af17	c9ddb90bbab6c3ba525fdf126a8d1a16e7ac5164	joined
 ci/v060-intel-full-integrated-20261216	890b882a14ba87a2e1d91858825fe097f7e73c64	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
 ci/v060-intel-icns-inert-20261121	91f05239fef7e724fe46e9afd3d7594108fa758c	5e3c66f4a62e3606abdd650972e0f76b71ff5c54	joined
@@ -340,7 +354,11 @@ ci/v060-intel-paced-capture-refresh-20261216	02b29a1d096023d8f1ba05d438aa4771932
 ci/v060-intel-postclose-profile-20261216	23a8c093d79544f5a62766abf49de91944582b42	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
 ci/v060-intel-react-modes-20261216	61d5a8c2a44aa6cc79b7a9d3e85c6117d2eeaec0	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	joined
 ci/v060-intel-renderer-task-pair-20261216	b4d2c241e4e7ef1c8af6d9c46cd1d3960a3985b7	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
+ci/v060-intel-runner-phases-20261216	e64e0243a708c28ba9b0f4922354940e52ae99bc	-	via descendant
 ci/v060-intel-runner-save-latency-20261216	e28b0a65706a3d2c169a2f57a683839a073f0fe7	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	via descendant
+ci/v060-intel-storage-decoder-20261215	d23e3a1324489cfbe4f46b34f8b0829844c97a98	-	via descendant
+ci/v060-intel-storage-finish-verify-20261215	b10baeb79156e08587c4d325eaf820af93ab93bd	-	via descendant
+ci/v060-intel-storage-read-phase-20261215	dce8af9bd6bdc0693762a2eb2068810664d3a463	-	joined
 ci/v060-intel-viewer-phase-20261214	b7eb520382cf39ca319fef550fccd1bba24598fa	1eacd58f9ac005b3ea4e6979acaca70b5dba3cda	joined
 ci/v060-jammy-appimage-extract-run-20261124	07af89015f90ca6ec1c14aa65493999cf1ec08fe	5e3c66f4a62e3606abdd650972e0f76b71ff5c54	joined
 ci/v060-jammy-appimage-extract-run-expressions-20261124	ecd413413affd366d032510c6b5caf771c78ac7a	5e3c66f4a62e3606abdd650972e0f76b71ff5c54	joined
@@ -1253,6 +1271,9 @@ ci/v060-ubuntu-resolute-signed-snapshot-source-stanzas-20261228	5be189f61f5c6b77
 ci/v060-ubuntu-x11-index-auth-20261114	bedd7251fb1d4596dbbd0d268f5335af4634dc34	36fc031ef9f7653196eea3b0008973aea86b9c37	via descendant
 ci/v060-ubuntu-x11-index-report-20261114	45d4ee6c356315218f4f514f85690721bdfd4f6e	36fc031ef9f7653196eea3b0008973aea86b9c37	via descendant
 ci/v060-ubuntu-x11-package-data-20261115	d13fddf0c7f54ea35b09f664184f0c256d0c1574	36fc031ef9f7653196eea3b0008973aea86b9c37	via descendant
+ci/v060-ubuntu2604-proc-owner-20261130	9933d24d31078f82110c2b6c2220a3bd2f1e2f1d	-	joined
+ci/v060-ubuntu2604-retirement-readiness-20261127	525040584dc3829d164f652b0b6b3b349821a7ad	-	joined
+ci/v060-ubuntu2604-toolchain-owner-20261130	576692fc8b6052f379614787345a896920057249	-	via descendant
 ci/v060-updater-rolldown-8078fb5	7e5600131d1445c3827cb45be010d099b4ec7c56	8078fb5f83b4d87c70e9806b1f90881a5c26da05	joined
 ci/v060-verifier-candidate-apt-data-custody-20261223	a142a568e0bd99190faa99976b6c134e3270fb6e	25940ec4a53b9fc16b681b75ffb31ee156298476	joined
 ci/v060-verifier-candidate-apt-description-20261223	f48d9fc578f1f2a5c464a7cd5b3632f58299821d	25940ec4a53b9fc16b681b75ffb31ee156298476	joined
