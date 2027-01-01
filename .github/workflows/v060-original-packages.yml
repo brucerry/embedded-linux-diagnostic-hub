@@ -1,0 +1,126 @@
+name: Recheck original Actions package archives without executing their contents
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-carriers-*
+permissions:
+    actions: read
+    contents: read
+jobs:
+    read:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: ubuntu-22.04
+        timeout-minutes: 23
+        steps:
+            - name: Verify the original GitHub ZIP digest and all package and checksum members
+              shell: bash
+              run: |-
+                  set -euo pipefail
+                  python3 -I -B - <<'PYCHECK'
+                  import hashlib, json, os, re, stat, subprocess, tempfile, time, zipfile
+                  from pathlib import Path
+
+                  repo = "brucerry/embedded-linux-diagnostic-hub"
+                  assert os.environ["GITHUB_REPOSITORY"] == repo
+                  assert os.environ["GITHUB_RUN_ATTEMPT"] == "1"
+                  selection = json.loads(os.environ["SELECTION"])
+                  run = selection["run"]
+                  assert run["event"] == "push" and run["run_attempt"] == 1
+                  assert re.fullmatch("[a-f0-9]{40}", run["head_sha"])
+                  assert run["head_branch"] == "v0.6.0" or run["head_branch"].startswith("ci/v060-integrated-")
+                  if run["head_branch"] == "v0.6.0":
+                      assert run["path"] == ".github/workflows/release.yml"
+                      assert len(selection["archives"]) == 4
+
+                  def fetch(suffix, out=None):
+                      for n in range(3):
+                          if out:
+                              out.seek(0)
+                              out.truncate()
+                          try:
+                              result = subprocess.run(
+                                  ["gh", "api", "repos/" + repo + "/actions/" + suffix],
+                                  stdout=out or subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=360)
+                              if result.returncode == 0:
+                                  if not out:
+                                      return json.loads(result.stdout)
+                                  return
+                          except subprocess.TimeoutExpired:
+                              pass
+                          time.sleep(2**n)
+                      raise SystemExit("Could not read the original Actions record")
+
+                  origin = fetch("runs/" + str(run["id"]))
+                  assert origin["repository"]["id"] == origin["head_repository"]["id"] == 1405501450
+                  for key in ("id", "head_sha", "head_branch", "path", "event", "run_attempt"):
+                      assert origin[key] == run[key]
+                  def hash_stream(fd):
+                      h = hashlib.sha256()
+                      amount = 0
+                      while True:
+                          val = fd.read(2**20)
+                          if not val:
+                              break
+                          amount += len(val)
+                          assert amount <= 512 * 2**20
+                          h.update(val)
+                      return amount, h.hexdigest()
+                  rows = []
+                  for meta in selection["archives"]:
+                      aid = meta["id"]
+                      assert type(aid) is int and aid > 0
+                      a = fetch("artifacts/" + str(aid))
+                      for key in ("id", "name", "size_in_bytes", "digest", "created_at", "workflow_run"):
+                          assert meta[key] == a[key]
+                      assert a["workflow_run"]["id"] == run["id"]
+                      assert a["workflow_run"]["head_sha"] == run["head_sha"]
+                      assert a["workflow_run"]["repository_id"] == a["workflow_run"]["head_repository_id"] == 1405501450
+                      assert not a["expired"]
+                      assert 0 < a["size_in_bytes"] <= 512 * 2**20
+                      with tempfile.TemporaryFile() as f:
+                          fetch("artifacts/" + str(aid) + "/zip", f)
+                          f.seek(0)
+                          size, digest = hash_stream(f)
+                          assert size == a["size_in_bytes"] and "sha256:" + digest == a["digest"]
+                          observed = {}
+                          f.seek(0)
+                          with zipfile.ZipFile(f) as z:
+                              items = z.infolist()
+                              assert sorted(i.filename for i in items) == sorted(meta["expected"])
+                              assert sum(i.file_size for i in items) <= 600 * 2**20
+                              for entry in items:
+                                  name = entry.filename
+                                  assert re.fullmatch("[a-zA-Z0-9._-]+", name)
+                                  assert 0 < entry.file_size <= 500 * 2**20
+                                  assert not entry.is_dir() and not stat.S_ISLNK(entry.external_attr >> 16)
+                                  assert not entry.flag_bits & 1
+                                  with z.open(entry) as member:
+                                      n, sha = hash_stream(member)
+                                  assert entry.file_size == n
+                                  observed[name] = {"name": name, "bytes": n, "sha256": sha}
+                              for name in observed:
+                                  if name.endswith(".sha256"):
+                                      subject = name[:-7]
+                                      assert observed[name]["bytes"] < 1024
+                                      assert z.read(name) == (observed[subject]["sha256"] + "  " + subject + "\n").encode()
+                          rows.append({"artifact":meta, "members":[observed[k] for k in sorted(observed)]})
+                          print("Verified", meta["name"], aid, digest, len(observed), "members")
+                  report = {"kind":"independent-actions-package-inventory","selection":run,"archives":rows,
+                            "observer":{"run":os.environ["GITHUB_RUN_ID"],"commit":os.environ["GITHUB_SHA"]},"releaseAcceptance":False}
+                  Path("package-inventory.json").write_text(json.dumps(report,sort_keys=True,separators=(",",":"))+"\n")
+
+                  PYCHECK
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  SELECTION: '{"run":{"id":53144534670,"run_attempt":1,"head_sha":"04425878f1959d5256a041ccacfa94dda90d1fb5","head_branch":"v0.6.0","run_number":23,"event":"push","path":".github/workflows/release.yml","status":"in_progress","conclusion":null,"created_at":"2027-01-01T13:23:10Z","run_started_at":"2027-01-01T13:23:10Z","updated_at":"2027-01-01T13:58:26Z","repository":"brucerry/embedded-linux-diagnostic-hub","tree":"c23e6a0091406a0107237018a715b4dd2dea153c"},"archives":[{"name":"Diagnostic-Hub-win-x64","id":18404729888,"size_in_bytes":340281621,"digest":"sha256:5df3f34719201a4b097895f99eeaae87f40d2d1a4931e63fd6848f0aaece61fc","created_at":"2027-01-01T13:58:14Z","updated_at":"2027-01-01T13:58:14Z","workflow_run":{"head_branch":"v0.6.0","head_repository_id":1405501450,"head_sha":"04425878f1959d5256a041ccacfa94dda90d1fb5","id":53144534670,"repository_id":1405501450},"expected":["Diagnostic-Hub.exe","Diagnostic-Hub.exe.sha256","Diagnostic-Hub-Windows-x64-Setup.exe","Diagnostic-Hub-Windows-x64-Setup.exe.sha256","build-info.json","Diagnostic-Hub-Windows-x64-Setup.exe.info.json"]},{"name":"Diagnostic-Hub-linux-x64","id":18404327660,"size_in_bytes":247522859,"digest":"sha256:54e6b506143657eec0dcfc6e4d3f0d00dbd3978b4a6af3ac66f3e860f77bafaa","created_at":"2027-01-01T13:47:29Z","updated_at":"2027-01-01T13:47:29Z","workflow_run":{"head_branch":"v0.6.0","head_repository_id":1405501450,"head_sha":"04425878f1959d5256a041ccacfa94dda90d1fb5","id":53144534670,"repository_id":1405501450},"expected":["Diagnostic-Hub-linux-x64.AppImage","Diagnostic-Hub-linux-x64.AppImage.sha256","Diagnostic-Hub-linux-x64.tar.gz","Diagnostic-Hub-linux-x64.tar.gz.sha256","linux-build-info.json"]},{"name":"Diagnostic-Hub-web-portable","id":18404833201,"size_in_bytes":504352,"digest":"sha256:a537c524f55a545c3a30129ecede2df2dcb58399a64504019659397bc0da521c","created_at":"2027-01-01T13:51:02Z","updated_at":"2027-01-01T13:51:02Z","workflow_run":{"head_branch":"v0.6.0","head_repository_id":1405501450,"head_sha":"04425878f1959d5256a041ccacfa94dda90d1fb5","id":53144534670,"repository_id":1405501450},"expected":["Diagnostic-Hub-Web-0.6.0.zip","Diagnostic-Hub-Web-0.6.0.zip.sha256","download-run.ps1","download-run.ps1.sha256","download-run.sh","download-run.sh.sha256","download-run-macos.sh","download-run-macos.sh.sha256"]},{"name":"Diagnostic-Hub-lab-gateway","id":18405241855,"size_in_bytes":56101,"digest":"sha256:0a04af1469672b94ee1260573cc3d555501da9938c7812680039e0aa02616377","created_at":"2027-01-01T13:51:00Z","updated_at":"2027-01-01T13:51:00Z","workflow_run":{"head_branch":"v0.6.0","head_repository_id":1405501450,"head_sha":"04425878f1959d5256a041ccacfa94dda90d1fb5","id":53144534670,"repository_id":1405501450},"expected":["Diagnostic-Hub-Gateway-0.6.0.tar.gz","Diagnostic-Hub-Gateway-0.6.0.tar.gz.sha256"]}]}'
+            - uses: actions/upload-artifact@v4
+              if: success()
+              with:
+                  name: package-inventory-53144534670
+                  path: package-inventory.json
+                  if-no-files-found: error
+                  retention-days: 14
