@@ -34,6 +34,14 @@ jobs:
               run: |
                   set -euo pipefail
                   mkdir -p validation/memory
+                  # The tag and its frozen qualification dispatch require signed data. Never
+                  # fall back to repository variables when the decision is missing or invalid.
+                  if [[ "$GITHUB_REF" == refs/tags/v0.6.0 || ( "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/release/v060-qualified-* ) ]]; then
+                      node scripts/ci/read-linux-fast-review.mjs
+                      export HUB_MEMORY_POLICY_JSON HUB_MEMORY_POLICY_SHA256
+                      HUB_MEMORY_POLICY_JSON=$(<validation/memory/linux-fast-policy.json)
+                      HUB_MEMORY_POLICY_SHA256=$(<validation/memory/linux-fast-policy.sha256)
+                  fi
                   if [ -z "$HUB_MEMORY_POLICY_JSON" ] || ! [[ "$HUB_MEMORY_POLICY_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
                       echo '{"status":"blocked","reason":"Reviewed exact-source/runtime policy bytes and independent SHA256 are required"}' > validation/memory/ci-adoption-blocked.json
                       exit 1
