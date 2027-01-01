@@ -1,0 +1,71 @@
+name: Repeat Windows portable updates against the frozen CommonJS readiness check
+'on':
+    push:
+        branches:
+            - ci/v060-integrated-handoff-dbe0680
+permissions:
+    contents: read
+    actions: read
+env:
+    CANDIDATE: dbe068040757deec93c56222a2daa920bef0a8a5
+jobs:
+    diagnostic:
+        if:
+            github.repository == 'brucerry/embedded-linux-diagnostic-hub' &&
+            github.event.repository.private == false && github.event_name == 'push' && (github.ref
+            == 'refs/tags/v0.6.0' || startsWith(github.ref, 'refs/heads/ci/v060-integrated-')) &&
+            github.run_attempt == 1
+        runs-on: windows-latest
+        timeout-minutes: 45
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  ref: ${{ env.CANDIDATE }}
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24.22.3
+                  package-manager-cache: false
+            - name: Check the source and create physical temporary storage
+              shell: pwsh
+              run: |
+                  if ((git rev-parse HEAD) -ne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  $p = node -e "const fs=require('node:fs'),p=require('node:path');console.log(fs.realpathSync.native(fs.mkdtempSync(p.join(process.env.RUNNER_TEMP,'hub-physical-'))))"
+                  if (!$p -or $LASTEXITCODE -ne 0) { throw 'Canonical path missing' }
+                  "TEMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMP=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+                  "TMPDIR=$p" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            - run: npm ci --ignore-scripts
+            - run: node scripts/verify-shipping-ssh2.cjs
+            - run: npm run package:win
+            - run: npm run build:web
+            - run: npm run verify:package
+            - run: node scripts/build-update-fixture.mjs
+            - name: Check six independent update handoffs on the original portable wrappers
+              shell: pwsh
+              run: |-
+                  $ErrorActionPreference = 'Stop'
+                  if ((git rev-parse HEAD) -cne $env:CANDIDATE) { throw 'Wrong Windows source' }
+                  git diff --exit-code
+                  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                  $src = (Get-FileHash -Algorithm SHA256 release/Diagnostic-Hub.exe).Hash.ToLowerInvariant()
+                  $target = (Get-FileHash -Algorithm SHA256 release/update-fixture/Diagnostic-Hub.exe).Hash.ToLowerInvariant()
+                  if ($src -eq $target) { throw 'Expected distinct packages' }
+                  New-Item -ItemType Directory -Path validation/handoffs | Out-Null
+                  @{candidate=$env:CANDIDATE; before=$src; after=$target; run=$env:GITHUB_RUN_ID} | ConvertTo-Json | Set-Content -Encoding utf8 validation/handoffs/selected.json
+                  foreach ($trial in 1..6) {
+                      Write-Host "Fresh profile for handoff $trial"
+                      $env:HUB_FEATURE_EVIDENCE = "validation/handoffs/trial-$trial"
+                      node --import tsx tests/windows-update-handoff-smoke.ts
+                      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                      if ($src -ne (Get-FileHash -Algorithm SHA256 release/Diagnostic-Hub.exe).Hash.ToLowerInvariant()) { throw 'Source changed' }
+                      if ($target -ne (Get-FileHash -Algorithm SHA256 release/update-fixture/Diagnostic-Hub.exe).Hash.ToLowerInvariant()) { throw 'Fixture changed' }
+                  }
+                  git diff --exit-code
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: portable-handoff-diagnostics
+                  path: validation/handoffs/
+                  if-no-files-found: warn
+                  retention-days: 14
