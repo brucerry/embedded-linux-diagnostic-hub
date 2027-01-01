@@ -7,7 +7,7 @@ import type { Plugin, ResolvedConfig } from 'vite';
 export const VIEWER_TRANSFORM_PREIMAGES = {
     viewer: {
         path: 'src/features/automation/flow/FlowViewer.tsx',
-        sha256: '8c9b1cfc922f314ad27db0ef7c4ed767ad05bced523f3a79bb55278253b2a1e4',
+        sha256: 'e4a064b770367555aa3a80e72be07865cc9eb382d47585cc82371881da624848',
     },
     worker: {
         path: 'src/features/automation/flow/export.worker.ts',

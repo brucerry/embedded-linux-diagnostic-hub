@@ -2,6 +2,9 @@ import {
     memo,
     useEffect,
     useId,
+    useImperativeHandle,
+    useMemo,
+    type Ref,
     useRef,
     useState,
     type PointerEvent,
@@ -43,20 +46,42 @@ const NodeContents = memo(function NodeContents(n: FlowNode) {
     );
 });
 
+// A worker can report every page of a long PDF. Update the live region without
+// committing the graph or its controls again for each notification.
+type ReportStatus = (message: string) => void;
+const ExportStatus = memo(function ExportStatus({ reporter }: { reporter: Ref<ReportStatus> }) {
+    const [notice, setNotice] = useState('');
+    useImperativeHandle(reporter, () => setNotice, []);
+    return (
+        <p
+            className="flow-export-notice"
+            role="status"
+            aria-label="Flow export status"
+            aria-live="polite"
+        >
+            {notice}
+        </p>
+    );
+});
+
 export default function FlowViewer({ input, onClose }: { input: FlowInput; onClose(): void }) {
     const [active, setActive] = useState(Boolean(input.active && input.busy));
     // A new run switches to its authoritative frozen plan, even if the dialog was already open.
     useEffect(() => {
         if (input.busy && input.active) setActive(true);
     }, [input.busy, input.active?.id]);
-    const data = snapshot(input, Boolean(input.busy && input.active) || active);
+    const data = useMemo(
+        () => snapshot(input, Boolean(input.busy && input.active) || active),
+        [input, active],
+    );
     const identity = `${data.identity}:${data.nodes.map((n) => n.id).join('|')}`;
     const [positions, setPositions] = useState<Positions>(() => initialPositions(data.nodes));
     const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
     const [pinned, setPinned] = useState(data.nodes[0].id),
         [hovered, setHovered] = useState<string | null>(null);
-    const [notice, setNotice] = useState(''),
-        [exporting, setExporting] = useState(false);
+    const reporter = useRef<ReportStatus | null>(null);
+    const setNotice = (message: string) => reporter.current?.(message);
+    const [exporting, setExporting] = useState(false);
     const [downscale, setDownscale] = useState(false);
     const viewport = useRef<HTMLDivElement>(null),
         id = useId().replaceAll(':', '');
@@ -601,14 +626,7 @@ export default function FlowViewer({ input, onClose }: { input: FlowInput; onClo
                         Allow PNG downscale
                     </label>
                 </div>
-                <p
-                    className="flow-export-notice"
-                    role="status"
-                    aria-label="Flow export status"
-                    aria-live="polite"
-                >
-                    {notice}
-                </p>
+                <ExportStatus reporter={reporter} />
             </div>
         </Modal>
     );
